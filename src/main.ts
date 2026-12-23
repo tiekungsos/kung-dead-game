@@ -28,7 +28,7 @@ import { Hud } from './hud';
 import { Fx } from './fx';
 import { Sound } from './audio';
 import { Beat } from './beat';
-import { thrift } from './thrift';
+import { build, rest, thrift } from './thrift';
 import { letGo, loadGlb, useSizes } from './load';
 import { CHARMS, CHARM_IDS, Charms, PAIRS, type CharmId } from './charms';
 import { FEATS, Rank, type Gain } from './rank';
@@ -72,7 +72,7 @@ carving();
 // ---------- renderer ----------
 const renderer = new THREE.WebGLRenderer({ antialias: !high, powerPreference: 'high-performance' });
 /** As many pixels as this machine is asked for; `pace60` may go under it. */ const wish = () => Math.min(devicePixelRatio, high ? 1.25 : touch ? 1.35 : 1) * gfx.res / 100; let FULL = wish(); renderer.setPixelRatio(FULL);
-/* What is hidden does not need to know where it is. It finds out in the frame it is shown again. */ THREE.Object3D.prototype.updateMatrixWorld = function (force?: boolean) { if (this.matrixAutoUpdate) this.updateMatrix(); if (this.matrixWorldNeedsUpdate || force) { if (this.matrixWorldAutoUpdate) { if (this.parent) this.matrixWorld.multiplyMatrices(this.parent.matrixWorld, this.matrix); else this.matrixWorld.copy(this.matrix); } this.matrixWorldNeedsUpdate = false; force = true; } const l = this.children; for (let i = 0; i < l.length; i++) { const c = l[i]; if (c.visible || !c.matrixAutoUpdate) c.updateMatrixWorld(force); } };
+rest();
 /* A lamp is not a point: right beside it the light stops growing, so walls and ceilings do not burn out. Small lights made for the hands are left alone. */ THREE.ShaderChunk.lights_pars_begin = THREE.ShaderChunk.lights_pars_begin.replace('1.0 / max( pow( lightDistance, decayExponent ), 0.01 )', '1.0 / ( max( pow( lightDistance, decayExponent ), 0.01 ) + ( cutoffDistance > 8.0 ? 1.6 : 0.0 ) )'); THREE.ShaderChunk.lights_fragment_end += '\nreflectedLight.directSpecular /= 1.0 + 1.6 * max( reflectedLight.directSpecular.r, max( reflectedLight.directSpecular.g, reflectedLight.directSpecular.b ) );\n'; /* a wet floor shines, it does not dazzle */ thrift(); renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.4;
 renderer.shadowMap.enabled = high; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.info.autoReset = false;
 document.body.prepend(renderer.domElement);
@@ -1344,19 +1344,21 @@ function tick(dt: number) {
 let beat2 = 0;
 function render() { renderer.info.reset(); beat2 = (beat2 + 1) % (relief > 1 ? 3 : 2); world.turn = beat2; world.mirror = relief < 2 && world.mirrorOn; scene.updateMatrixWorld(); scene.matrixWorldAutoUpdate = false; renderer.shadowMap.autoUpdate = renderer.shadowMap.needsUpdate = false; cull.eye.setFromMatrixPosition(camera.matrixWorld); cull.small = [0.03, 0.03, 0.018, 0.01][gfx.water] * (1 + relief * 0.7); world.glance(renderer, camera); cull.small = high ? [0, 0.012, 0.0045, 0.003][gfx.crowd] * (1 + relief) : 0.009; const sh = gfx.shadow > 0; renderer.shadowMap.needsUpdate = sh && beat2 < 2; torch.shadow.needsUpdate = sh && beat2 === 0; if (world.key) world.key.shadow.needsUpdate = sh && beat2 === 1; /* the two take turns */ if (composer) composer.render(); else renderer.render(scene, camera); scene.matrixWorldAutoUpdate = true; info = { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }
 // Keep it smooth on slower machines: draw fewer pixels when frames run long, and give them back when there is room.
-let slowT = 0;
+let slowT = 0; /** the smallest picture there may be: only the plain level goes far down, for machines that could not play at all otherwise */ const LEAST = high ? 0.6 : 0.42;
 function setReach() { world.reach = BASE() * (1 - 0.22 * relief); if (bloom) bloom.enabled = relief < 1 && gfx.glow > 0 && healed < 2; }
 /** Lighten the picture once it is clearly late. Draw less far first, which costs nothing to change; then fewer pixels, in one step of the right size, because every change of size is itself a late picture. It never creeps up again in the middle of a match, and gives up when nothing helps: then something else sets the pace, such as a laptop saving its battery. */
 function pace60(ms: number) {
   if (ms > 150 || !running || !auto || paced.done) return; slowT += ms; if (slowT < 2500 || frames.length < 60) return; slowT = 0; const l = frames.slice(-90).sort((a, b) => a - b), mid = l[l.length >> 1], due = limit > 0 ? 1000 / limit : 0, slow = Math.max(20.5, due * 1.25), now = renderer.getPixelRatio();
   if (paced.by && mid > paced.was * 0.94) { /* that was no use: give it back, and try the other thing, or stop */ if (paced.by === 'size') { renderer.setPixelRatio(Math.min(FULL, now / 0.8)); resize(); paced.done = true; return; } relief--; setReach(); paced.vain = 1; } paced.by = ''; if (mid <= slow) return;
-  paced.was = mid; frames.length = 0; if (relief < 2 && !paced.vain) { relief++; paced.by = 'reach'; setReach(); return; } const next = Math.max(FULL * 0.6, Math.min(now * 0.8, now * Math.sqrt(16.5 / mid))); if (next < now - 0.01) { paced.by = 'size'; renderer.setPixelRatio(next); resize(); } else paced.done = true;
+  paced.was = mid; frames.length = 0; if (relief < 2 && !paced.vain) { relief++; paced.by = 'reach'; setReach(); return; } const next = Math.max(FULL * LEAST, Math.min(now * 0.8, now * Math.sqrt(16.5 / mid))); if (next < now - 0.01) { paced.by = 'size'; renderer.setPixelRatio(next); resize(); } else paced.done = true;
 }
+/** How long one picture really takes this machine, in milliseconds. A very slow one is not asked nine times. */
+function pictureTime() { const gl = renderer.getContext(), px = new Uint8Array(4), T: number[] = []; let sum = 0; for (let i = 0; i < 9 && (i < 3 || sum < 500); i++) { const a = performance.now(); render(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); const d = performance.now() - a; sum += d; if (i > 1) T.push(d); } T.sort((a, b) => a - b); return T[(T.length - 1) >> 1]; }
 /** Before the first match, while the menu stands: see how long one picture really takes here, and begin with what this machine can keep up. */
 function fitting() {
   if (heal()) document.body.classList.add('up');
-  if (started || !auto || !composer) return; const gl = renderer.getContext(), px = new Uint8Array(4), T: number[] = []; for (let i = 0; i < 9; i++) { const a = performance.now(); render(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); if (i > 2) T.push(performance.now() - a); } T.sort((a, b) => a - b); const t = T[3]; took = t;
-  if (t < 13) return; relief = t > 19 ? 2 : 1; setReach(); if (t > 24) { renderer.setPixelRatio(Math.max(FULL * 0.65, FULL * Math.sqrt(19 / t))); resize(); }
+  if (started || !auto) return; const t = took = pictureTime();
+  if (t < 13) return; relief = t > 19 ? 2 : 1; setReach(); if (t > 24) { renderer.setPixelRatio(Math.max(FULL * LEAST, FULL * Math.sqrt(19 / t))); resize(); }
 }
 let took = 0; setReach();
 const beat = new Beat();
@@ -1371,9 +1373,14 @@ function warm(root: THREE.Object3D[]) {
   const was: [THREE.Object3D, boolean, boolean][] = [], seen = (o: THREE.Object3D | null): boolean => !o || (o.visible && seen(o.parent)), lights: [THREE.Object3D, boolean][] = [];
   scene.traverse((o) => { if ((o as THREE.Light).isLight) lights.push([o, seen(o)]); });
   const none: THREE.InstancedMesh[] = []; for (const r of root) r.traverse((o) => { was.push([o, o.visible, o.frustumCulled]); const m = o as THREE.InstancedMesh; if (m.isInstancedMesh && m.count === 0) { m.count = 1; none.push(m); } }); /* what is drawn no times at all is not made ready either */ for (const [o] of was) { o.visible = true; o.frustumCulled = false; }
-  const lit = lights.map(([o, on]) => { const v = o.visible; o.visible = on; return [o, v] as const; }); for (let i = 0; i < 3; i++) render(); /* three: shadows and mirror take turns */ // the same lights as in play, or the shaders would be built for the wrong count
+  const lit = lights.map(([o, on]) => { const v = o.visible; o.visible = on; return [o, v] as const; }); 
+  const mine = new Set(was.map(([o]) => o)), rest: [THREE.Object3D, number][] = []; if (root[0] !== scene) scene.traverse((o) => { if (!mine.has(o) && !(o as THREE.Light).isLight && o.layers.mask) { rest.push([o, o.layers.mask]); o.layers.mask = 0; } }); /* only the new things: the rest was made ready before, and a slow machine would draw the whole town again for each kind of dead */
+  const w = innerWidth * renderer.getPixelRatio(), h = innerHeight * renderer.getPixelRatio(); /* a corner of the picture is enough to build a shader */ if (composer) for (const t of [composer.renderTarget1, composer.renderTarget2]) { t.scissor.set(0, 0, 16, 16); t.scissorTest = true; } else { renderer.setScissor(0, 0, 16, 16); renderer.setScissorTest(true); }
+  for (let i = 0; i < (high ? 3 : 1); i++) render(); /* three: shadows and mirror take turns */
+  if (composer) for (const t of [composer.renderTarget1, composer.renderTarget2]) { t.scissor.set(0, 0, w, h); t.scissorTest = false; } else renderer.setScissorTest(false); for (const [o, k] of rest) o.layers.mask = k; // the same lights as in play, or the shaders would be built for the wrong count
   for (const m of none) m.count = 0; for (const [o, v] of lit) o.visible = v; for (const [o, v, f] of was) { o.visible = v; o.frustumCulled = f; }
 }
+{ const steps: [THREE.Material, boolean][] = []; if (composer && bloom) { const B = bloom as unknown as Record<string, unknown>; for (const m of [lens.air.material, B.materialHighPassFilter, ...((B.separableBlurMaterials as unknown[]) ?? []), B.compositeMaterial, B.blendMaterial]) if (m) steps.push([m as THREE.Material, true]); steps.push([lens.film.material, false]); } await build(renderer, scene, camera, composer ? composer.renderTarget1 : null, steps); }
 // Compile every shader now, so the first fight does not stutter: draw one zombie per detail level, both views and all effects.
 {
   const m = new THREE.Matrix4().setPosition(-14, 12.6, 0); const pose3 = () => { model.begin(); [0, 1, 2].forEach((l) => model.add('drowned', l, m, 0, 0, 1, 1, 0)); model.end(); render(); };
@@ -1387,6 +1394,7 @@ for (const k of [...CROWD, ...BIGS, ...SKINS.filter((q) => !CROWD.includes(q) &&
 coming.push(bosses.samples().then((l) => { for (const o of l) { o.position.set(-14, 12.6, 0); scene.add(o); } warm(l); for (const o of l) scene.remove(o); }).catch(() => {}));
 void Promise.all(coming).then(() => setTimeout(() => { fitting(); letGo(renderer); setInterval(() => letGo(renderer), 9000); }, 400));
 renderer.domElement.addEventListener('webglcontextlost', () => setTimeout(() => location.reload(), 600)); // the card lost everything and there is no copy to give it: begin afresh, the seat is kept
+/* The level was only guessed from the name of the card. If one picture takes that long, the plain way of drawing is the right one: begin again with it, still behind the cover. */ if (high && !isLevel(store('q', '')) && auto && pictureTime() > 60) { keep.setItem('kd.q', 'low'); let kept = false; try { kept = localStorage.getItem('kd.q') === 'low'; } catch { /* nothing is remembered here, so beginning again would never end */ } if (kept) location.reload(); }
 if (healed > 3) { composer = null; bloom = null; resize(); } if (heal()) document.body.classList.add('up'); /* the cover makes way once there is something behind it */
 go.disabled = false; put(go, () => net.room?.started ? L('Rejoin', 'กลับเข้าเกม') : L('Play', 'เริ่มเล่น')); onLang(() => { if (!started) { drawParty(); drawModes(); } screen.again(); race(); }); pick(heroId); drawModes(); seats(); tellMe();
 if (naka) { addEventListener('resize', () => !started && drawParty()); net.changed = () => { if (net.lost && !won) { if (started) { running = false; sound.mute(true); } stop(net.lost); return; } seats(); }; if (net.end) { started = true; stage.show(false, heroId); document.body.classList.remove('pick'); finish(); } else if (net.live) begin(); }

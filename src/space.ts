@@ -142,8 +142,8 @@ export class Space {
   }
   /** Carry the search on by some cells; true when it is finished. */
   private spread(near: Uint16Array, Q: Int32Array, ox: number, oz: number, f: { a: number; b: number }, cells: number) {
-    const W = this.W, WW = W * W; let { a, b } = f; const end = a + cells;
-    while (a < b && a < end) { const k = Q[a++], d = near[k] + 1, l = (k / WW) | 0, r = k - l * WW, j = (r / W) | 0, i = r - j * W, c = (oz + j) * N + ox + i, h = this.hgt[l][c]; for (let q = -1; q < 4; q++) { const ni = q < 0 ? i : i + DX[q], nj = q < 0 ? j : j + DZ[q]; if (ni < 0 || nj < 0 || ni >= W || nj >= W) continue; const X = ox + ni, Z = oz + nj; if (X < 0 || Z < 0 || X >= N || Z >= N) continue; const n = Z * N + X, m = this.has[n]; for (let e = 0; e < LAYERS; e++) if (m & (1 << e) && !this.stop[e][n] && Math.abs(this.hgt[e][n] - h) < 78 && !this.shut(l, c, e, n)) { const t = (e * W + nj) * W + ni; if (near[t] === NONE) { near[t] = q < 0 ? d - 1 : d; Q[b++] = t; } } } }
+    const W = this.W, WW = W * W, { hgt, has, stop } = this; let { a, b } = f; const end = a + cells; // asked in the order of what is cheapest: most neighbours have been reached already and need no look at the map
+    while (a < b && a < end) { const k = Q[a++], d = near[k] + 1, l = (k / WW) | 0, r = k - l * WW, j = (r / W) | 0, i = r - j * W, c = (oz + j) * N + ox + i, h = hgt[l][c]; for (let q = -1; q < 4; q++) { const ni = q < 0 ? i : i + DX[q], nj = q < 0 ? j : j + DZ[q]; if (ni < 0 || nj < 0 || ni >= W || nj >= W) continue; const X = ox + ni, Z = oz + nj; if (X < 0 || Z < 0 || X >= N || Z >= N) continue; const n = Z * N + X; let m = has[n]; for (let e = 0, t = nj * W + ni; m; e++, m >>= 1, t += WW) if (m & 1 && near[t] === NONE && !stop[e][n]) { const g = hgt[e][n] - h; if (g < 78 && g > -78 && !this.shut(l, c, e, n)) { near[t] = q < 0 ? d - 1 : d; Q[b++] = t; } } } }
     f.a = a; f.b = b; return a >= b;
   }
   /** Sides of a cell that a rail closes without filling the cell: 1 east, 2 west, 4 south, 8 north. */
