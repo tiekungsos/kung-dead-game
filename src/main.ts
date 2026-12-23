@@ -36,6 +36,7 @@ import { reseedLoot, type Ammo, Arsenal, KITS, MELEE, SPECIAL, POOL_OF, Swing, t
 import type { Dead } from './ruin';
 import { Gore, JET, POOL, SPRAY, WALL } from './gore';
 import { progress, useLite } from './load';
+import { cull, guess, isLevel, readOwn, READY, rows, show as showGfx, type Gfx, type Level } from './gfx';
 import { gunPictures } from './icons';
 import { IDS, Stage } from './stage';
 import { keep } from './keep';
@@ -49,7 +50,7 @@ const $ = <T extends HTMLElement>(s: string) => document.querySelector(s) as T;
 const naka = ticket !== null, asks = new URLSearchParams(location.search), params = naka ? new URLSearchParams([...asks].filter(([k]) => k === 'q' || k === 'touch')) : asks;
 const touch = matchMedia('(pointer: coarse)').matches || params.has('touch');
 const store = (k: string, d: string) => params.get(k) ?? keep.getItem('kd.' + k) ?? d;
-const high = store('q', touch ? 'low' : 'high') === 'high';
+let level: Level = (() => { const q = store('q', ''); return isLevel(q) ? q : touch ? 'low' : guess(); })(); const high = level !== 'low'; let gfx: Gfx = !high ? { ...READY.low, res: Math.min(150, Math.max(50, +store('res', '100') || 100)) } : level === 'own' ? readOwn(keep.getItem('kd.gfx')) : { ...READY[level] };
 let cap = naka ? (high ? 120 : 60) : Math.min(200, Math.max(1, +store('n', high ? '120' : '50')));
 let mode = params.get('mode') === 'stress' ? 'stress' : 'mission'; /** 'stress' only fills the street, to measure */
 /** The way of playing picked on the front page; empty means by lot. */
@@ -60,7 +61,8 @@ document.body.classList.toggle('t', touch); document.body.classList.toggle('plai
 
 // ---------- renderer ----------
 const renderer = new THREE.WebGLRenderer({ antialias: !high, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, high ? 1.25 : touch ? 1.35 : 1));
+/** As many pixels as this machine is asked for; `pace60` may go under it. */ const wish = () => Math.min(devicePixelRatio, high ? 1.25 : touch ? 1.35 : 1) * gfx.res / 100; let FULL = wish(); renderer.setPixelRatio(FULL);
+/* What is hidden does not need to know where it is. It finds out in the frame it is shown again. */ THREE.Object3D.prototype.updateMatrixWorld = function (force?: boolean) { if (this.matrixAutoUpdate) this.updateMatrix(); if (this.matrixWorldNeedsUpdate || force) { if (this.matrixWorldAutoUpdate) { if (this.parent) this.matrixWorld.multiplyMatrices(this.parent.matrixWorld, this.matrix); else this.matrixWorld.copy(this.matrix); } this.matrixWorldNeedsUpdate = false; force = true; } const l = this.children; for (let i = 0; i < l.length; i++) { const c = l[i]; if (c.visible || !c.matrixAutoUpdate) c.updateMatrixWorld(force); } };
 /* A lamp is not a point: right beside it the light stops growing, so walls and ceilings do not burn out. Small lights made for the hands are left alone. */ THREE.ShaderChunk.lights_pars_begin = THREE.ShaderChunk.lights_pars_begin.replace('1.0 / max( pow( lightDistance, decayExponent ), 0.01 )', '1.0 / ( max( pow( lightDistance, decayExponent ), 0.01 ) + ( cutoffDistance > 8.0 ? 1.6 : 0.0 ) )'); THREE.ShaderChunk.lights_fragment_end += '\nreflectedLight.directSpecular /= 1.0 + 1.6 * max( reflectedLight.directSpecular.r, max( reflectedLight.directSpecular.g, reflectedLight.directSpecular.b ) );\n'; /* a wet floor shines, it does not dazzle */ renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.4;
 renderer.shadowMap.enabled = high; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.info.autoReset = false;
 document.body.prepend(renderer.domElement);
@@ -93,6 +95,7 @@ if (high) { const k = new THREE.SpotLight(0xffffff, 0, 18, 1.18, 0.75, 1.5); k.c
 const gunFill = new THREE.PointLight(0xc4d8ea, 0.8, 3.4, 1.5); gunFill.position.set(-0.24, 0.26, -0.12); camera.add(gunFill); // spill from the torch, so the weapon reads in the dark
 const muzzleLight = new THREE.PointLight(0xffc070, 0, 14, 1.6); scene.add(muzzleLight); /** A gun that fires without a break lights the street with one steady glow, never a strobe: what that glow is heading for. */ let blaze = 0;
 
+/** Frames a second at most (0: as many as the screen shows), and whether the picture may shrink by itself. */ let limit = [30, 60, 120].includes(+store('fps', '0')) ? +store('fps', '0') : 0, auto = store('auto', '1') === '1', tooMuch = 9, easyT = 0, rateT = 0; const rate = $('#rate'); rate.hidden = store('showfps', '0') !== '1';
 let relief = 0; const lens = new Lens(); let composer: EffectComposer | null = null, bloom: UnrealBloomPass | null = null;
 if (high) {
   composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(1, 1) }));
@@ -104,6 +107,13 @@ function resize() {
   if (composer) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h); bloom!.setSize(w / 2, h / 2); lens.size(w * renderer.getPixelRatio(), h * renderer.getPixelRatio()); }
 }
 addEventListener('resize', resize); resize();
+/** Put the chosen picture on the screen, now. */
+function applyGfx() {
+  relief = 0; tooMuch = 9; easyT = 0; FULL = wish(); renderer.setPixelRatio(FULL); if (composer) {
+    const n = [0, 2, 4][gfx.edge]; for (const t of [composer.renderTarget1, composer.renderTarget2]) if (t.samples !== n) { t.samples = n; t.dispose(); } bloom!.enabled = gfx.glow > 0; lens.detail(gfx.air, gfx.floor); world.polish(renderer, gfx.water);
+    for (const l of [torch, world.key]) if (l) { const s = [512, 512, 1024, 2048][gfx.shadow]; l.shadow.intensity = gfx.shadow ? 1 : 0; if (l.shadow.mapSize.x !== s) { l.shadow.mapSize.set(s, s); l.shadow.map?.dispose(); l.shadow.map = null; } } }
+  resize();
+}
 
 // ---------- player ----------
 const P = { pos: world.spots.start.clone(), vel: new THREE.Vector3(), vy: 0, yaw: 0, pitch: 0, hp: 100, hurtAt: -9, dead: 0, third: false, view: 0, aim: 0, bob: 0, step: 0, speed: 0, sprint: 0, running: false, crouch: false, low: 0, slide: 0, air: false, lookX: 0, lookY: 0, stamina: 100, safe: world.spots.start.clone(), hits: [] as { a: number; t: number }[] };
@@ -928,7 +938,10 @@ if (!touch) {
 // ---------- menu ----------
 const menu = $('#menu'), go = $<HTMLButtonElement>('#go'), capEl = $<HTMLInputElement>('#cap');
 const choice = (id: string, value: string, on: (v: string) => void) => { for (const r of document.querySelectorAll<HTMLInputElement>(`#${id} input`)) { r.checked = r.value === value; r.onchange = () => on(r.value); } };
-choice('q', high ? 'high' : 'low', (v) => { keep.setItem('kd.q', v); keep.removeItem('kd.n'); if (naka) location.reload(); else location.search = ''; });
+{ const box = $('#gx'), res = $<HTMLInputElement>('#res'), note = $('#q-note'), tell = () => { for (const r of document.querySelectorAll<HTMLInputElement>('#q input')) r.checked = r.value === level; res.value = String(gfx.res); $('#resv').textContent = gfx.res + '%'; showGfx(box, gfx); }, own = () => { if (!high) { keep.setItem('kd.res', String(gfx.res)); applyGfx(); tell(); return; } level = 'own'; keep.setItem('kd.q', 'own'); keep.setItem('kd.gfx', JSON.stringify(gfx)); note.hidden = true; applyGfx(); tell(); };
+  rows(box, (k, v) => { gfx[k] = v; own(); }); res.oninput = () => { gfx.res = +res.value; own(); }; if (!high) $('#fine').hidden = true;
+  choice('q', level, (v) => { keep.setItem('kd.q', v); if (!isLevel(v)) return; if ((v === 'low') !== (level === 'low')) { keep.removeItem('kd.n'); if (started) { note.hidden = false; return; } if (naka) location.reload(); else location.search = ''; return; } note.hidden = true; if (v === 'own') keep.setItem('kd.gfx', JSON.stringify(gfx)); level = v; gfx = v === 'own' ? gfx : { ...READY[v] }; applyGfx(); tell(); }); tell();
+  choice('fps', String(limit), (v) => { limit = +v; frames.length = 0; keep.setItem('kd.fps', v); }); const a = $<HTMLInputElement>('#auto'); a.checked = auto; a.onchange = () => { auto = a.checked; keep.setItem('kd.auto', auto ? '1' : '0'); if (!auto) applyGfx(); }; const f = $<HTMLInputElement>('#showfps'); f.checked = !rate.hidden; f.onchange = () => { rate.hidden = !f.checked; keep.setItem('kd.showfps', f.checked ? '1' : '0'); }; applyGfx(); }
 capEl.value = String(cap); $('#capv').textContent = String(cap); capEl.oninput = () => { cap = +capEl.value; $('#capv').textContent = capEl.value; keep.setItem('kd.n', capEl.value); };
 { const e = $<HTMLInputElement>('#sweep'); e.checked = store('sweep', '1') === '1'; lens.sweep = e.checked; e.onchange = () => { lens.sweep = e.checked; keep.setItem('kd.sweep', e.checked ? '1' : '0'); }; if (!high) e.parentElement!.hidden = true; } /* the light picture has no lens to blur with */
 const lum = $<HTMLInputElement>('#lum'), glare = () => { renderer.toneMappingExposure = 1.4 * (+lum.value / 100); $('#lumv').textContent = lum.value + '%'; }; lum.value = store('lum', '100'); glare(); lum.oninput = () => { glare(); keep.setItem('kd.lum', lum.value); };
@@ -1068,7 +1081,7 @@ const blobM = new THREE.Matrix4();
 function drawHorde(dt: number) {
   let nb = 0; const blob = (x: number, y: number, z: number, s: number) => { const g = world.ground(x, z, y + 0.3); if (nb > 125 || g <= WATER || y - g > 0.8) return; blobs.setMatrixAt(nb++, blobM.makeScale(s, 1, s).setPosition(x, g + 0.015, z)); if (Math.abs(x - camPos.x) + Math.abs(z - camPos.z) > 26) return;
     const L = world.lampOver(x, g, z, lampAt); if (L.k < 0.12) return; const dx = x - L.x, dz = z - L.z, far = Math.hypot(dx, dz), up = L.y - g, long = Math.min(3.4, (1.7 * far) / Math.max(0.5, up - 1.7)); if (long < 0.35) return; const l = long + 0.15, a = Math.atan2(dx, dz); blobQ.setFromAxisAngle(tpUp, a + Math.PI); blobs.setMatrixAt(nb++, blobM.compose(blobP.set(x + (dx / far) * l * 0.5, g + 0.017, z + (dz / far) * l * 0.5), blobQ, blobS.set((s * 1.15) / 1.15, -Math.min(0.62, L.k * 0.42), l / 1.15))); }; if (P.third) blob(hero.root.position.x, hero.root.position.y, hero.root.position.z, 1); for (const m of mates.values()) blob(m.pos.x, m.pos.y, m.pos.z, 1); if (ally.on) blob(ally.pos.x, ally.pos.y, ally.pos.z, 1);
-  model.begin(); gibs.begin(); const near = high ? 6 : 0, mid = high ? 16 : 7; let l0 = 14, l1 = high ? 60 : 16; camera.getWorldDirection(fwd);
+  model.begin(); gibs.begin(); const fine = high ? gfx.crowd : 0, near = [0, 3, 6, 10][fine], mid = [7, 10, 16, 26][fine]; let l0 = [14, 6, 14, 24][fine], l1 = [16, 26, 60, 90][fine]; camera.getWorldDirection(fwd);
   for (const z of zs) z.far = Math.hypot(z.x - camPos.x, z.z - camPos.z);
   for (const z of [...zs].sort((a, b) => a.far - b.far)) {
     if (z.far < 26 && !z.rag && z.state !== 'wire' && z.state !== 'swim') blob(z.x, z.y, z.z, z.scale * z.girth);
@@ -1146,20 +1159,22 @@ function tick(dt: number) {
 }
 /** Every other frame redraws the torch's shadow, the ones between redraw the mirror in the flood: never both at once. */
 let beat2 = 0;
-function render() { renderer.info.reset(); beat2 = (beat2 + 1) % (relief > 1 ? 3 : 2); world.turn = beat2; world.mirror = relief < 2; renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = beat2 < 2; torch.shadow.needsUpdate = beat2 === 0; if (world.key) world.key.shadow.needsUpdate = beat2 === 1; /* the two take turns */ if (composer) composer.render(); else renderer.render(scene, camera); info = { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }
+function render() { renderer.info.reset(); beat2 = (beat2 + 1) % (relief > 1 ? 3 : 2); world.turn = beat2; world.mirror = relief < 2 && world.mirrorOn; scene.updateMatrixWorld(); scene.matrixWorldAutoUpdate = false; renderer.shadowMap.autoUpdate = renderer.shadowMap.needsUpdate = false; cull.eye.setFromMatrixPosition(camera.matrixWorld); cull.small = [0.03, 0.03, 0.018, 0.01][gfx.water]; world.glance(renderer, camera); cull.small = high ? [0, 0.008, 0.0045, 0.003][gfx.crowd] : 0.009; const sh = gfx.shadow > 0; renderer.shadowMap.needsUpdate = sh && beat2 < 2; torch.shadow.needsUpdate = sh && beat2 === 0; if (world.key) world.key.shadow.needsUpdate = sh && beat2 === 1; /* the two take turns */ if (composer) composer.render(); else renderer.render(scene, camera); scene.matrixWorldAutoUpdate = true; info = { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }
 // Keep it smooth on slower machines: draw fewer pixels when frames run long, and give them back when there is room.
-const FULL = renderer.getPixelRatio(); let slowT = 0;
+let slowT = 0;
 /** Going back up is tried rarely, and a size that proved too much is left alone for the rest of the match: every change rebuilds the picture's buffers, which is itself a late frame. */
-let tooMuch = 9, easyT = 0;
+
 function pace60(ms: number) {
-  if (ms > 150 || !running) return; slowT += ms; easyT += ms; if (slowT < 2000 || frames.length < 100) return; slowT = 0; const l = frames.slice(-100).sort((a, b) => a - b), mid = l[50], now = renderer.getPixelRatio(), up = Math.min(FULL, now * 1.12);
-  const next = mid > 21 ? Math.max(FULL * 0.55, now * 0.87) : mid < 17.5 && easyT > 25000 && up < tooMuch - 0.001 && up > now + 0.01 ? up : now; if (mid > 21) { tooMuch = Math.min(tooMuch, now); easyT = 0; }
-  if (Math.abs(next - now) > 0.01) { easyT = 0; frames.length = 0; renderer.setPixelRatio(next); resize(); } else if (mid > 21 && now <= FULL * 0.56 && relief < 2) { relief++; frames.length = 0; ease(); }
+  if (ms > 150 || !running || !auto) return; const due = limit ? 1000 / limit : 0, slow = Math.max(21, due * 1.25), fine = Math.max(17.5, due * 1.06); slowT += ms; easyT += ms; if (slowT < 2000 || frames.length < 100) return; slowT = 0; const l = frames.slice(-100).sort((a, b) => a - b), mid = l[50], now = renderer.getPixelRatio(), up = Math.min(FULL, now * 1.12);
+  const next = mid > slow ? Math.max(FULL * 0.55, now * 0.87) : mid < fine && easyT > 25000 && up < tooMuch - 0.001 && up > now + 0.01 ? up : now; if (mid > slow) { tooMuch = Math.min(tooMuch, now); easyT = 0; }
+  if (Math.abs(next - now) > 0.01) { easyT = 0; frames.length = 0; renderer.setPixelRatio(next); resize(); } else if (mid > slow && now <= FULL * 0.56 && relief < 2) { relief++; frames.length = 0; ease(); }
 }
 /** What goes next when fewer pixels are not enough: soft glow and smooth edges, then the mirror in the water. */
-function ease() { if (bloom) bloom.enabled = relief < 2; if (composer && relief === 1) for (const t of [composer.renderTarget1, composer.renderTarget2]) { t.samples = 0; t.dispose(); } }
+function ease() { if (bloom) bloom.enabled = relief < 2 && gfx.glow > 0; if (composer && relief === 1) for (const t of [composer.renderTarget1, composer.renderTarget2]) { t.samples = 0; t.dispose(); } }
+/** When the next picture is due under a frame limit. Kept as a timetable, so 60 stays 60 on a screen of 144. */ let due60 = 0;
 function loop(now: number) {
-  requestAnimationFrame(loop); drawn = performance.now(); const ms = last ? now - last : 16; last = now; if (running && time > 1) { frames.push(ms); if (frames.length > 400) frames.splice(0, 200); } pace60(ms);
+  requestAnimationFrame(loop); if (limit && last) { if (now < due60 - 1) return; due60 = Math.max(due60 + 1000 / limit, now); } drawn = performance.now(); const ms = last ? now - last : 16; last = now; if (running && time > 1) { frames.push(ms); if (frames.length > 400) frames.splice(0, 200); } pace60(ms);
+  if (!rate.hidden && (rateT += ms) > 500 && frames.length) { rateT = 0; const l = frames.slice(-60); rate.textContent = String(Math.round(1000 * l.length / l.reduce((s, v) => s + v, 0))); }
   const t0 = performance.now(); tick(Math.min(0.05, ms / 1000)); render(); cpu += (performance.now() - t0 - cpu) * 0.05;
 }
 onLayer(hand, 1); hand.scale.setScalar(FP);
