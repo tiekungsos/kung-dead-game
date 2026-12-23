@@ -5,7 +5,7 @@
 // messages on and keeps the score (referee.mjs); it never trusts a sender's id. The leader's game runs the dead for everyone;
 // if the leader leaves, the next in line takes over.
 import crypto from 'node:crypto';
-import { LIMIT, Referee } from './referee.mjs';
+import { Referee } from './referee.mjs'; import { isMode, tally } from './modes.mjs';
 
 export const SEATS = 8;
 /** Seconds. `load` is for people whose page is still fetching the city; `ready` for people who do not press the button. */
@@ -23,7 +23,7 @@ const WHY = { invalid_token: 'ลิงก์เข้าเกมหมดอ�
 
 class Room {
   constructor(id, open, session = null) {
-    this.id = id; this.open = open; this.session = session; this.seed = crypto.randomInt(1, 2 ** 31 - 2); this.seats = new Map(); this.leader = 0; this.started = false; this.ref = null; this.at = Date.now(); this.full = 0; this.closed = false; this.quiet = 0;
+    this.id = id; this.open = open; this.session = session; this.seed = crypto.randomInt(1, 2 ** 31 - 2); this.seats = new Map(); this.leader = 0; this.started = false; this.ref = null; this.mode = ''; this.at = Date.now(); this.full = 0; this.closed = false; this.quiet = 0;
     if (session) session.roster.slice(0, SEATS).forEach((p, i) => this.seats.set(i + 1, { id: i + 1, user: p.userId, key: token(), name: clean(p.username, 18) || `ผู้เล่น ${i + 1}`, hero: HEROES[i % 4], ready: false, loaded: false, came: false, left: false, sock: null }));
     this.clock = setInterval(() => this.tick(), 500); this.clock.unref?.();
   }
@@ -31,13 +31,13 @@ class Room {
   /** Those who count: in a platform match everybody on the list, until they walk out. */
   get here() { return [...this.seats.values()].filter((s) => !s.left && (s.came || !this.started)); }
   startsIn() { if (!this.session || this.started || !this.full) return -1; return Math.max(0, Math.ceil(WAIT.ready - (Date.now() - this.full) / 1000)); }
-  info() { return { t: 'room', code: this.session ? '' : this.id, platform: !!this.session, open: this.open, seed: this.seed, leader: this.leader, started: this.started, over: this.over, startsIn: this.startsIn(), seats: this.here.map((s) => ({ id: s.id, name: s.name, hero: s.hero, ready: s.ready, loaded: !!s.loaded, came: s.came !== false, away: !s.sock })) }; }
+  info() { return { t: 'room', code: this.session ? '' : this.id, platform: !!this.session, open: this.open, seed: this.seed, mode: this.mode, leader: this.leader, started: this.started, over: this.over, startsIn: this.startsIn(), seats: this.here.map((s) => ({ id: s.id, name: s.name, hero: s.hero, ready: s.ready, vote: s.vote ?? '', loaded: !!s.loaded, came: s.came !== false, away: !s.sock })) }; }
   say(m, but = 0) { const s = JSON.stringify(m); for (const p of this.seats.values()) if (p.id !== but && p.sock) send(p.sock, s); }
   tell() { this.say(this.info()); }
   lead() { if (!this.seats.get(this.leader)?.sock) { const l = [...this.seats.values()].filter((s) => s.sock), next = l.find((s) => s.loaded) ?? l[0]; this.leader = next ? next.id : 0; } }
-  start() { if (this.started || this.closed) return; this.started = true; this.ref = new Referee({ seats: this.here.map((s) => s.id) }); for (const s of this.seats.values()) if (!s.sock) this.ref.leave(s.id); this.lead(); this.tell(); this.say({ t: 'go' }); this.standing(); if (this.session) log(`[match] ${this.session.sessionId} started with ${this.seats.size}`); }
-  standing(to = null) { const r = this.ref; if (!r) return; const m = { t: 'score', left: Math.max(0, Math.round(LIMIT.match - r.seconds())), l: r.table().map((p) => [p.id, p.rank, p.points, p.kills]) }; if (to) send(to, JSON.stringify(m)); else this.say(m); }
-  results() { const r = this.ref; return { t: 'end', why: r.why, secs: Math.round(r.seconds()), l: r.table().map((p) => ({ ...p, name: this.seats.get(p.id)?.name ?? p.name ?? '' })) }; }
+  start() { if (this.started || this.closed) return; this.mode = tally(this.here.map((s) => s.vote), (n) => crypto.randomInt(n)); this.started = true; this.ref = new Referee({ seats: this.here.map((s) => s.id), mode: this.mode }); for (const s of this.seats.values()) if (!s.sock) this.ref.leave(s.id); this.lead(); this.tell(); this.say({ t: 'go', mode: this.mode }); this.standing(); if (this.session) log(`[match] ${this.session.sessionId} started with ${this.seats.size}, ${this.mode}`); }
+  standing(to = null) { const r = this.ref; if (!r) return; const m = r.score(); if (to) send(to, JSON.stringify(m)); else this.say(m); }
+  results() { const r = this.ref; return { t: 'end', why: r.why, mode: this.mode, secs: Math.round(r.seconds()), l: r.table().map((p) => ({ ...p, name: this.seats.get(p.id)?.name ?? p.name ?? '' })) }; }
   /** Twice a second: is everybody in, is time up, has everyone gone? */
   tick() {
     const t = Date.now(), on = [...this.seats.values()].filter((s) => s.sock);
@@ -48,12 +48,12 @@ class Room {
     }
     if (!this.ref || this.closed) return; if (this.over) { if (t - this.ref.endedAt > WAIT.after * 1000) this.close(''); return; }
     if (on.length) this.quiet = 0; else { this.quiet ||= t; if (t - this.quiet > WAIT.empty * 1000) this.ref.finish('empty'); }
-    this.ref.tick(); if (this.over) return this.end(); this.beat = (this.beat ?? 0) + 1; if (this.beat % 3 === 0) this.standing();
+    this.ref.tick(); if (this.over) return this.end(); this.beat = (this.beat ?? 0) + 1; if (this.beat % 2 === 0) this.standing();
   }
   /** Once per match: tell the players, then the platform. */
   end() {
     if (this.told) return; this.told = true; const m = this.results(); this.say(m); this.tell(); const bad = Object.entries(this.ref.refused).map(([k, n]) => `${k} ${n}`).join(', '); if (bad) log(`[referee] ${this.session?.sessionId ?? this.id} refused: ${bad}`);
-    if (this.session) void deliver({ sessionId: this.session.sessionId, startedAt: this.ref.startedAt, endedAt: this.ref.endedAt, mode: 'survival', map: 'siam', players: m.l.map((p) => ({ userId: this.seats.get(p.id).user, rank: p.rank, score: p.points, ko: p.kills, hunts: p.hunts, playtimeSec: p.playtimeSec })) });
+    if (this.session) void deliver({ sessionId: this.session.sessionId, startedAt: this.ref.startedAt, endedAt: this.ref.endedAt, mode: this.mode, map: 'siam', players: m.l.map((p) => ({ userId: this.seats.get(p.id).user, rank: p.rank, score: p.points, ko: p.kills, hunts: p.hunts, playtimeSec: p.playtimeSec })) });
   }
   close(why) { if (this.closed) return; this.closed = true; clearInterval(this.clock); rooms.delete(this.session ? '#' + this.session.sessionId : this.id); for (const s of this.seats.values()) { clearTimeout(s.gone); if (s.sock) { if (why) refuse(s.sock, why); else s.sock.destroy(); s.sock = null; } } }
 }
@@ -99,21 +99,21 @@ function leave(sock, forGood = false) {
 }
 /** What the server itself needs to see in the leader's snapshot: who is where, and how far the mission is. Layout in src/net.ts. */
 function watch(room, seat, b) {
-  const r = room.ref; if (!r || r.over) return; if (b[0] === 2 && b.length >= 34) return r.place(seat.id, b.readFloatBE(2), b.readFloatBE(10));
+  const r = room.ref; if (!r || r.over) return; if (b[0] === 2 && b.length >= 34) return r.place(seat.id, b.readFloatBE(2), b.readFloatBE(6), b.readFloatBE(10), (b[23] & 1) === 1);
   if (b[0] !== 1 || b.length < 22) return; const n = b.readUInt16BE(20); for (let i = 0, o = 22; i < n && o + 15 <= b.length; i++, o += 15) r.move(b.readUInt16BE(o), b.readInt16BE(o + 2) / 60, b.readInt16BE(o + 4) / 60); r.step(b[6]); if (r.over) room.end();
 }
-const HARM = new Set(['shot', 'slash', 'throw', 'shell', 'barrel', 'hits', 'burn', 'shock']);
+const GAME = new Set(['shot', 'slash', 'throw', 'shell', 'barrel', 'hits', 'burn', 'shock', 'do', 'rouse', 'clear']), CLAIMS = new Set(['wkill', 'wtake', 'wtask']);
 function hear(sock, data, binary) {
   const { room, seat } = sock;
   if (binary) { if (!room || seat.sock !== sock || data.length < 2) return; const b = Buffer.from(data); b[1] = seat.id; if (b[0] === 1 && room.leader !== seat.id) return; watch(room, seat, b); for (const p of room.seats.values()) if (p !== seat && p.sock) send(p.sock, b); return; }
   let m; try { m = JSON.parse(data.toString()); } catch { return; } if (!m || typeof m !== 'object' || typeof m.t !== 'string') return;
   if (!room) { if (m.t === 'join') join(sock, m); return; } if (seat.sock !== sock) return;
   if (m.t === 'ping') return send(sock, JSON.stringify({ t: 'pong', at: m.at }));
-  if (m.t === 'me') { if (HEROES.includes(m.hero)) seat.hero = m.hero; if (m.name && !room.session) seat.name = clean(m.name) || seat.name; seat.ready = !!m.ready; seat.loaded = !!m.loaded || seat.loaded; return room.tell(); }
+  if (m.t === 'me') { if (HEROES.includes(m.hero)) seat.hero = m.hero; if (m.name && !room.session) seat.name = clean(m.name) || seat.name; seat.ready = !!m.ready; if (isMode(m.vote) || m.vote === '') seat.vote = m.vote; seat.loaded = !!m.loaded || seat.loaded; return room.tell(); }
   if (m.t === 'start') { if (!room.session && room.leader === seat.id) room.start(); return; }
   if (m.t === 'bye') { leave(sock, true); return sock.destroy(); } if (!room.started) return;
   // everything else belongs to the game: `to` one seat, or everybody else; world news only from the leader
-  if (m.t[0] === 'w') { if (room.leader !== seat.id) return; if (m.t === 'wborn') room.ref.arrive(m.l); if (m.t === 'wkill') { const by = m.by | 0, pts = room.ref.claim(by, m); if (pts) room.say({ t: 'point', by, n: pts }); return; } } else if (HARM.has(m.t)) room.ref.act(seat.id); else if (!['do', 'rouse', 'clear'].includes(m.t)) return;
+  const leads = room.leader === seat.id; if (m.t[0] === 'w' ? !leads : !GAME.has(m.t)) return; for (const p of room.ref.hear(seat.id, leads, m)) room.say(p); if (room.ref.over) return room.end(); if (CLAIMS.has(m.t) && m.t !== 'wtake') return;
   const to = m.to | 0; m.from = seat.id; if (to) { const p = room.seats.get(to); if (p?.sock) send(p.sock, JSON.stringify(m)); } else room.say(m, seat.id);
 }
 

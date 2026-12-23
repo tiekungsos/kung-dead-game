@@ -23,16 +23,28 @@ Filled in from `GAME-SPEC.template.md` of the NAKALITE game kit. Lines marked **
 |---|---|
 | Minimum | 2 |
 | Maximum | 8 |
-| Teams | No. Everyone helps with the same mission but is ranked alone |
+| Teams | No. Everyone is ranked alone, also where they help each other |
+
+### Ways of playing
+
+The players vote in the waiting screen; most votes wins, a tie or no votes is drawn by lot. The result carries it in `mode`.
+
+| `mode` | Name | Longest | What gives points |
+|---|---|---|---|
+| `escape` | หนีให้ทัน | 5:00 | kills, fuse 150 each, fuse box 200, train 200 |
+| `stand` | ยืนหยัด | 4:00 | kills, over six waves |
+| `zone` | แย่งพื้นที่ | 4:00 | 25 a second inside the circle, which moves every 40 s; kills at 40% |
+| `hunt` | ล่าบอส | 5:00 | four bosses, each shared by damage done; kills |
+| `loot` | ชิงเสบียง | 3:00 | 250 for each crate; kills at 30% |
 
 ## 4. How a match ends and how players are ranked
 
-- Ends when the squad boards the last train, or after 15 minutes, or 30 seconds after the last player has gone.
+- Ends when its time is up (never more than 5 minutes), when the train is boarded (`escape`) or the fourth boss falls (`hunt`), or 30 seconds after the last player has gone.
 - Ranking rule: most points wins. Points are for kills: drowned 50, runner 70, swimmer and climber 110, bloater 160, mimic 180, head shot x1.5, making the hunter kneel 300, elite boss 1500, hunter 2000.
 - Ties: allowed, equal points share a place (1, 2, 2, 4).
 - A player who leaves mid-match (Leave, or gone for 45 seconds and not back at the end) is ranked after everyone who stayed, and still appears in the result.
 - A player who never connects: the match closes after 90 seconds, nothing is reported, nobody is paid.
-- Shortest realistic match: about 180 seconds. Suggested "Shortest paid match": **120**.
+- Shortest realistic match: about 90 seconds (`escape` or `hunt` played very well). Suggested "Shortest paid match": **60**.
 
 ## 5. Result numbers
 
@@ -47,7 +59,7 @@ Filled in from `GAME-SPEC.template.md` of the NAKALITE game kit. Lines marked **
 
 ## 6. Rewards (set by the platform team)
 
-Base coins per player **(to fill)**. Shortest paid match: 120 seconds.
+Base coins per player **(to fill)**. Shortest paid match: 60 seconds.
 
 ## 7. Server
 
@@ -73,5 +85,5 @@ Base coins per player **(to fill)**. Shortest paid match: 120 seconds.
 
 Points, places, time and the end of the match are decided by the server, but the zombies themselves are moved by the
 browser of one player (the leader). The server refuses claims that cannot be true (unknown or already dead zombie, too far
-away, no shot fired, too many at once, mission steps skipped). A leader with a modified page could still invent believable
+away, no shot fired, too many at once, circles or crates out of turn, steps skipped). A leader with a modified page could still invent believable
 kills. Closing that gap means running the zombies on the server.

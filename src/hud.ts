@@ -1,6 +1,6 @@
 // Everything drawn over the picture. Quiet by default: things appear when they matter and leave again.
 import * as THREE from 'three';
-import { floorName, Mission, TASKS } from './mission';
+import { floorName, Mission, STEPS } from './mission';
 import type { World } from './siam';
 import type { Gun } from './guns';
 
@@ -11,19 +11,21 @@ export class Hud {
   private li: HTMLElement[] = []; private slots: HTMLElement[] = []; private map = $<HTMLCanvasElement>('#map canvas').getContext('2d')!; private way = $<HTMLCanvasElement>('#compass canvas').getContext('2d')!; private gauge = $<HTMLCanvasElement>('#vital canvas').getContext('2d')!;
   private v = new THREE.Vector3(); private mapT = 0; private tagKey = ''; private stage = -1; private listT = 0; private gun: Gun | null = null; private gunT = 0; private level = 100; private calm = 9; private cash = 0; private gain = 0; private gainT = 0; private cashT = 0;
   constructor(private world: World, private m: Mission, private guns: Gun[], private pics: { url: string; w: number; h: number }[]) {
-    TASKS.forEach((t, i) => { const e = document.createElement('li'); e.innerHTML = `<i>${i + 1}</i>${t.name}`; $('#steps').append(e); this.li.push(e); });
     pics.forEach((p, i) => { const e = document.createElement('div'); e.innerHTML = `<img alt="" src="${p.url}"><b>${(i + 1) % 10}</b>`; $('#slots').append(e); this.slots.push(e); });
   }
+  /** The list of steps, written afresh for each way of playing. */
+  private list(m: Mission) { this.shown = m.mode; const o = $('#steps'); o.textContent = ''; const l = STEPS[m.mode]; this.li = l.length < 2 ? [] : l.map((t, i) => { const e = document.createElement('li'), n = document.createElement('i'); n.textContent = String(i + 1); e.append(n, t); o.append(e); return e; }); this.stage = -1; }
+  private shown = '';
   update(h: HudIn) {
-    const m = this.m, goal = m.target(h.p), stage = m.stage, on = !h.stress && stage < 5, dt = h.dt;
+    const m = this.m, goal = m.target(h.p), stage = m.stage, on = !h.stress && !m.done, to = on && m.goal !== null, dt = h.dt; if (this.shown !== m.mode) this.list(m);
     // --- what to do now; the whole list shows for a moment when a step is finished, or while Tab is held
     if (stage !== this.stage) { this.listT = this.stage < 0 ? 7 : 5; this.stage = stage; this.li.forEach((e, i) => (e.className = i < stage ? 'done' : i === stage ? 'now' : '')); }
     this.listT -= dt; const open = !h.stress && (h.list || this.listT > 0); $<HTMLElement>('#steps').classList.toggle('open', open); $<HTMLElement>('#task').style.display = on ? '' : 'none';
-    if (on) { set($('#task i'), String(stage + 1)); set($('#task b'), m.defending ? 'ป้องกันเครื่องปั่นไฟ' : m.task.name); set($('#task span'), m.note(h.p)); const f = m.defending ? 1 - m.hold / 50 : stage === 1 ? m.got.filter(Boolean).length / 3 : 0; $<HTMLElement>('#bar').style.setProperty('--f', String(f)); $<HTMLElement>('#bar').style.opacity = f ? '1' : '0'; }
+    if (on) { const q = m.head(h.p); set($('#task i'), q.n); set($('#task b'), q.title); set($('#task span'), q.note); $<HTMLElement>('#bar').style.setProperty('--f', String(q.f)); $<HTMLElement>('#bar').style.opacity = q.f ? '1' : '0'; }
     // --- compass: the diamond is the next turn on the way, not the straight line
-    const up = goal.y - h.p.y, a = m.ahead(h.p); this.compass(h.yaw, on && !m.defending ? Math.atan2(a.x - h.p.x, -(a.z - h.p.z)) : null);
-    set($('#place'), h.stress ? `ทดสอบฝูง ${h.stress} ตัว` : !on ? '' : m.defending ? `${Math.ceil(m.hold)}` : `${m.where(h.p)}  ${m.left} ม.${up > 3 ? '  ขึ้นบันได' : up < -3 ? '  ลงบันได' : ''}`);
-    const g = $<HTMLElement>('#goal'); if (!on || m.defending) g.style.display = 'none'; else {
+    const up = goal.y - h.p.y, a = m.ahead(h.p); this.compass(h.yaw, to ? Math.atan2(a.x - h.p.x, -(a.z - h.p.z)) : null);
+    set($('#place'), h.stress ? `ทดสอบฝูง ${h.stress} ตัว` : !on ? '' : m.defending ? `${Math.ceil(m.hold)}` : !to ? floorName(h.p) : `${m.where(h.p)}  ${m.left} ม.${up > 3 ? '  ขึ้นบันได' : up < -3 ? '  ลงบันได' : ''}`);
+    const g = $<HTMLElement>('#goal'); if (!to || m.inside) g.style.display = 'none'; else {
       g.style.display = 'block'; this.v.copy(goal).setY(goal.y + 1.9).applyMatrix4(h.camera.matrixWorldInverse); const behind = this.v.z > -0.1; this.v.applyMatrix4(h.camera.projectionMatrix); let x = this.v.x, y = this.v.y; if (behind) { x = -x; y = -y; } const lim = 0.93, off = behind || Math.abs(x) > lim || Math.abs(y) > 0.7; if (off) { const k = Math.max(Math.abs(x) / lim, Math.abs(y) / 0.62, 0.001); x /= k; y /= k; }
       g.className = off ? 'hud edge' : 'hud'; g.style.transform = `translate(${((x + 1) / 2) * innerWidth}px,${((1 - y) / 2) * innerHeight}px)`; set(g.querySelector('span')!, off ? '' : `${m.left} ม.`); (g.querySelector('svg') as SVGElement).style.transform = off ? `rotate(${Math.atan2(-y * innerHeight, x * innerWidth)}rad)` : ''; }
     { const e = $<HTMLElement>('#drop'); if (!h.drop) e.style.display = 'none'; else { this.v.copy(h.drop).setY(h.drop.y + 1.6).project(h.camera); const back = this.v.z > 1, k = Math.max(Math.abs(this.v.x) / 0.9, Math.abs(this.v.y) / 0.6, back ? 4 : 1), x = (back ? -this.v.x : this.v.x) / k, y = (back ? -this.v.y : this.v.y) / k; e.style.display = 'block'; e.style.transform = `translate(${((x + 1) / 2) * innerWidth}px,${((1 - y) / 2) * innerHeight}px)`; set(e.querySelector('span')!, `${Math.round(h.drop.distanceTo(h.p))} ม.`); } }
@@ -37,7 +39,7 @@ export class Hud {
     if (h.money !== this.cash) { const d = h.money - this.cash; this.cash = h.money; if (d > 0) { this.gain = this.gainT > 0 ? this.gain + d : d; this.gainT = 1.3; this.cashT = 4; } } this.gainT -= dt; this.cashT -= dt; const gn = $<HTMLElement>('#gain'); gn.style.opacity = String(Math.min(1, Math.max(0, this.gainT * 3))); if (this.gainT > 0) { set(gn.firstElementChild!, `+${this.gain}`); set(gn.lastElementChild!, h.combo > 2 ? `ต่อเนื่อง ${h.combo}` : ''); }
     const cash = $<HTMLElement>('#money'); set(cash, '฿' + h.money.toLocaleString()); cash.style.opacity = open || this.cashT > 0 ? '1' : '0'; set($('#floor'), floorName(h.p)); if (h.perf) set($('#perf'), h.perf);
     const b = $<HTMLElement>('#boss'); b.style.display = h.boss >= 0 ? 'block' : 'none'; set(b.firstElementChild!, h.bossName); if (h.boss >= 0) (b.querySelector('i') as HTMLElement).style.transform = `scaleX(${h.boss})`; const arcs = $('#from').children; for (let k = 0; k < 3; k++) { const q = h.hits[k], e = arcs[k] as HTMLElement; e.style.opacity = q ? String(Math.max(0, 1 - (h.time - q.t) / 1.2)) : '0'; if (q) e.style.transform = `rotate(${((q.a + h.yaw) * 180) / Math.PI}deg)`; }
-    if ((this.mapT -= dt) < 0) { this.mapT = 0.066; this.drawMap(h, goal, on); }
+    if ((this.mapT -= dt) < 0) { this.mapT = 0.066; this.drawMap(h, goal, to); }
   }
 
   private compass(yaw: number, goal: number | null) {
