@@ -1,0 +1,58 @@
+{
+ "w_heavy": {
+  "speed": 0.894,
+  "seconds": 1.267
+ },
+ "r_heavy": {
+  "speed": 1.414,
+  "seconds": 0.933
+ },
+ "i_heavy": {
+  "speed": 0,
+  "seconds": 3.8
+ },
+ "w_bull": {
+  "speed": 0.86,
+  "seconds": 1.067
+ },
+ "r_bull": {
+  "speed": 1.391,
+  "seconds": 0.8
+ },
+ "w_long": {
+  "speed": 1.269,
+  "seconds": 1.6
+ },
+ "r_long": {
+  "speed": 1.535,
+  "seconds": 1.067
+ },
+ "i_long": {
+  "speed": 0,
+  "seconds": 5.0
+ },
+ "w_float": {
+  "speed": 0.887,
+  "seconds": 1.267
+ },
+ "b_wild": {
+  "speed": 0,
+  "seconds": 1.667
+ },
+ "b_jump": {
+  "speed": 0,
+  "off": 0.4,
+  "on": 0.983,
+  "seconds": 1.733
+ },
+ "b_smash": {
+  "speed": 0,
+  "hit": 0.417,
+  "seconds": 1.3
+ },
+ "b_throw": {
+  "speed": 0,
+  "hit": 0.533,
+  "seconds": 1.233
+ }
+}

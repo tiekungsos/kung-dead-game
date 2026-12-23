@@ -147,6 +147,17 @@ export class Sound {
   knock(p: Vector3, how: string, v: number) { const k = Math.min(1, v / 5); const own = ({ hollow: 'tub', soft: 'foam', metal: 'bottle', can: 'can', wood: 'wood', glass: 'can' } as Record<string, string>)[how]; if (own) { this.sample(own, p, 0.12 + 0.5 * k, 12, 1.08 - 0.12 * k, 1500 + 9000 * k); return; } const n = this.at(p, 0.1 + 0.4 * k, 11); if (!n) return; if (how === 'metal') { for (const [f, g] of [[390, 0.5], [1130, 0.3], [2470, 0.16]]) this.tone(n, 'sine', f * (0.94 + Math.random() * 0.12), f * 0.985, 0.1 + 0.28 * k, g); this.burst(n, 'highpass', 2600, 1400, 0.02, 0.5); } else if (how === 'hollow') { this.tone(n, 'triangle', 250 + Math.random() * 120, 170, 0.06, 0.55); this.burst(n, 'bandpass', 900 + Math.random() * 500, 420, 0.05, 0.9); } else this.burst(n, 'lowpass', 700, 160, 0.09, 1); }
   thud(p: Vector3) { const n = this.at(p, 1.1, 16); if (n) { this.tone(n, 'sine', 62, 26, 0.4, 1); this.burst(n, 'lowpass', 300, 50, 0.3, 0.7); } }
   roar(p: Vector3) { this.sample('groan', p, 1.6, 42, 0.52); this.sample('rage', p, 1.3, 42, 0.45); const n = this.at(p, 0.8, 40); if (n) this.tone(n, 'sine', 58, 29, 1.8, 0.8); }
+  /** The ground itself. */
+  quake(p: Vector3) { this.sample('rubble', p, 1.6, 40, 0.7); const n = this.at(p, 1.5, 46); if (n) { this.tone(n, 'sine', 52, 17, 1.9, 1); this.tone(n, 'triangle', 84, 24, 0.5, 0.8); this.burst(n, 'lowpass', 420, 36, 1.7, 1); this.burst(n, 'bandpass', 1100, 200, 0.4, 0.4, 0.04); } }
+  hoof(p: Vector3) { const n = this.at(p, 1.2, 26); if (n) { this.tone(n, 'sine', 96, 34, 0.17, 1); this.burst(n, 'lowpass', 620, 90, 0.12, 0.8); } }
+  snort(p: Vector3) { this.sample('groan', p, 1.2, 34, 0.42); const n = this.at(p, 1, 30); if (n) for (const d of [0, 0.42]) { this.burst(n, 'bandpass', 520, 170, 0.36, 1, d); this.burst(n, 'highpass', 2600, 1500, 0.3, 0.25, d); } }
+  whip(p: Vector3) { const n = this.at(p, 1, 28); if (n) { this.burst(n, 'bandpass', 420, 2600, 0.17, 0.8); this.burst(n, 'highpass', 2400, 5200, 0.05, 0.7, 0.16); this.tone(n, 'sine', 70, 30, 0.3, 0.8, 0.17); } this.slap(p, 1); }
+  swish(p: Vector3) { const n = this.at(p, 0.9, 24); if (n) this.burst(n, 'bandpass', 260, 900, 0.36, 1); }
+  crumble(p: Vector3) { this.sample('rubble', p, 1.3, 30, 0.9); this.sample('brick', p, 0.8, 22, 0.8); }
+  /** The hungry one has a mouth like a needle's eye: all that gets out is a whistle. */
+  pipe(p: Vector3) { const n = this.at(p, 0.34, 60); if (!n) return; for (const [f, g, d] of [[1420, 1, 0], [1431, 0.8, 0.02], [2130, 0.3, 0.05]] as const) { this.tone(n, 'sine', f, f * 1.32, 0.55, g, d); this.tone(n, 'sine', f * 1.32, f * 0.56, 1.5, g, d + 0.5); } this.burst(n, 'bandpass', 1700, 900, 1.9, 0.5); this.sample('wail', p, 0.7, 44, 1.5); }
+  slime(p: Vector3) { this.sample('gore', p, 1.1, 26, 0.5); const n = this.at(p, 0.8, 30); if (n) for (let i = 0; i < 6; i++) this.tone(n, 'sine', 90 + Math.random() * 90, 40 + Math.random() * 30, 0.14, 0.7, i * 0.09 + Math.random() * 0.04); this.sample('groan', p, 1.1, 34, 0.5); }
+  metal(p: Vector3) { this.sample('sheet', p, 1.4, 30, 0.8); this.sample('steel', p, 1, 26, 0.7); this.sample('shatter', p, 0.5, 18); }
   scream(p: Vector3) { this.sample('rage', p, 1.2, 20, 1.3); this.sample('rage', p, 0.7, 20, 1.62); }
   scuttle(p: Vector3) { const n = this.at(p, 0.5, 12); if (n) for (let i = 0; i < 6; i++) this.burst(n, 'bandpass', 3200, 2200, 0.025, 0.7, i * 0.07 + Math.random() * 0.03); }
   /** A recording by its address; null when it is not there or cannot be read. */

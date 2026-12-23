@@ -2,21 +2,26 @@
 // and one draw call covers a whole detail level. Severed limbs are a per-instance bit mask handled in the shader.
 import * as THREE from 'three';
 import { loadGlb } from './load';
+import { LAYERS } from './bosses';
 import { FLESH_COMMON, FLESH_LIGHT, FLESH_NORMAL, FLESH_ROUGH } from './skin';
 
 export const MAX = 220;
 const FPS = 24, SPARE = 140;
 /** w_ walks, r_ runs, i_ standing: motion capture from 100STYLE (see art/tools/make_moves.py). p_ belongs to the player. */
 export type Move = 'w_zombie' | 'w_old' | 'w_dragL' | 'w_dragR' | 'w_drunk' | 'w_limp' | 'w_limpR' | 'r_zombie' | 'r_drunk' | 'r_drag' | 'i_zombie' | 'i_drunk' | 'p_walk' | 'p_run';
-export type Clip = Move | 'walk' | 'attack' | 'shot' | 'shock' | 'run' | 'claw' | 'crawl' | 'pidle' | 'prun';
-export type Kind = 'drowned' | 'runner' | 'swimmer' | 'climber' | 'bloater' | 'mimic' | 'hunter' | 'leaper' | 'siren' | 'spitter' | 'imp' | 'riot' | 'charger';
-export const KINDS: Kind[] = ['drowned', 'runner', 'swimmer', 'climber', 'bloater', 'mimic', 'hunter', 'leaper', 'siren', 'spitter', 'imp', 'riot', 'charger'];
+/** What the big ones do: recordings of their own (b_, and w_ r_ i_ for walking, running and standing), and poses laid over them. */
+export type BigMove = 'w_heavy' | 'r_heavy' | 'i_heavy' | 'w_bull' | 'r_bull' | 'w_long' | 'r_long' | 'i_long' | 'w_float' | 'b_wild' | 'b_jump' | 'b_smash' | 'b_throw' | 'b_slam' | 'b_pound' | 'b_roar' | 'b_gore' | 'b_paw' | 'b_rush' | 'b_hurl' | 'b_sweep' | 'b_lash';
+/** A clip made here: a recording, played in one's own time, with bones turned further. */
+export interface Layer { name: string; from: string; secs: number; loop?: boolean; at: (t: number) => number; turn: (t: number) => Record<string, [number, number, number]> }
+export type Clip = Move | BigMove | 'walk' | 'attack' | 'shot' | 'shock' | 'run' | 'claw' | 'crawl' | 'pidle' | 'prun';
+export type Kind = 'drowned' | 'runner' | 'swimmer' | 'climber' | 'bloater' | 'mimic' | 'hunter' | 'leaper' | 'siren' | 'spitter' | 'imp' | 'riot' | 'charger' | 'giant' | 'bull' | 'pret' | 'naga';
+export const KINDS: Kind[] = ['drowned', 'runner', 'swimmer', 'climber', 'bloater', 'mimic', 'hunter', 'leaper', 'siren', 'spitter', 'imp', 'riot', 'charger', 'giant', 'bull', 'pret', 'naga'];
 /** The common crowd is five different people; every other type has its own body. */
 export type Skin = Kind | 'office' | 'aunt' | 'grandpa' | 'student' | 'tourist' | 'athlete' | 'worker' | 'guard' | 'shopper';
 export const CROWD: Skin[] = ['drowned', 'office', 'aunt', 'grandpa', 'student', 'tourist', 'athlete', 'worker', 'guard', 'shopper'];
 export const SKINS: Skin[] = [...CROWD, ...KINDS.slice(1)];
-const ROOM: Record<Skin, number> = { drowned: MAX, office: 90, aunt: 90, grandpa: 90, student: 90, tourist: 70, athlete: 70, worker: 70, guard: 70, shopper: 70, runner: 90, swimmer: 40, climber: 40, bloater: 30, mimic: 20, hunter: 2, leaper: 30, siren: 16, spitter: 24, imp: 60, riot: 30, charger: 14 };
-const GIRTH: Record<Skin, number> = { drowned: 1, office: 1.12, aunt: 1.05, grandpa: 0.95, student: 0.95, tourist: 1.2, athlete: 1, worker: 1, guard: 1.05, shopper: 0.95, runner: 1, swimmer: 0.95, climber: 0.9, bloater: 1.6, mimic: 1, hunter: 1.55, leaper: 0.95, siren: 1, spitter: 1.25, imp: 0.85, riot: 1.35, charger: 1.5 };
+const ROOM: Record<Skin, number> = { drowned: MAX, office: 90, aunt: 90, grandpa: 90, student: 90, tourist: 70, athlete: 70, worker: 70, guard: 70, shopper: 70, runner: 90, swimmer: 40, climber: 40, bloater: 30, mimic: 20, hunter: 2, leaper: 30, siren: 16, spitter: 24, imp: 60, riot: 30, charger: 14, giant: 3, bull: 3, pret: 3, naga: 3 };
+const GIRTH: Record<Skin, number> = { drowned: 1, office: 1.12, aunt: 1.05, grandpa: 0.95, student: 0.95, tourist: 1.2, athlete: 1, worker: 1, guard: 1.05, shopper: 0.95, runner: 1, swimmer: 0.95, climber: 0.9, bloater: 1.6, mimic: 1, hunter: 1.55, leaper: 0.95, siren: 1, spitter: 1.25, imp: 0.85, riot: 1.35, charger: 1.5, giant: 1.7, bull: 1.45, pret: 0.85, naga: 1.6 };
 /** Mask bit that hides the core lumps of the special types (the common type keeps its core on the left arm). */
 export const CORE = 32;
 export const coreBit = (k: Skin) => (k === 'drowned' ? 1 : CORE);
@@ -53,7 +58,8 @@ export class HordeModel {
   clips = {} as Record<Clip, Baked>;
   /** Real ground speed and length of each captured clip. */
   moves: Partial<Record<Clip, { speed: number; seconds: number }>> = {};
-  loops(c: Clip) { return c === 'walk' || c === 'run' || c === 'crawl' || c[1] === '_'; }
+  loops(c: Clip) { return c === 'b_rush' || (c[0] !== 'b' && this.goes(c)); }
+  private goes(c: Clip) { return c === 'walk' || c === 'run' || c === 'crawl' || c[1] === '_'; }
   sets = new Map<Skin, Set_>();
   /** For taking bodies apart: each limb's first bone and the one it hangs from, which way it points and how long it is, as modelled. */
   limbBone: number[] = []; cutBone: number[] = []; limbDir: THREE.Vector3[] = []; limbLong: number[] = [];
@@ -67,7 +73,7 @@ export class HordeModel {
 
   async load(dir: string, shadows: boolean) {
     this.dir = dir; this.shadows = shadows; const gltf = await loadGlb(`${dir}/drowned.glb`);
-    const [more, info] = await Promise.all([loadGlb(`${dir}/moves.glb`), fetch(`${dir}/moves.json`).then((r) => r.json())]); this.moves = info; gltf.animations.push(...more.animations);
+    const [more, info] = await Promise.all([loadGlb(`${dir}/moves.glb`), fetch(`${dir}/moves.json`).then((r) => r.json())]); this.moves = info; gltf.animations.push(...more.animations); { const [big, note] = await Promise.all([loadGlb(`${dir}/boss_moves.glb`), fetch(`${dir}/boss_moves.json`).then((r) => r.json())]); Object.assign(this.moves, note); gltf.animations.push(...big.animations); }
     this.source = gltf.scene;
     this.gltfClips = gltf.animations;
     const skins: THREE.SkinnedMesh[] = [];
@@ -80,22 +86,24 @@ export class HordeModel {
     this.capsules = CAPSULES.map(([p, a, b, r, cut]) => [p, at(a), at(b), r, cut]);
 
     // Bake every clip.
-    this.extra = gltf.animations.reduce((s, c) => s + Math.ceil(c.duration * FPS) + 1, 0); const total = this.extra + SPARE; this.parent = skel.bones.map((b) => skel.bones.indexOf(b.parent as THREE.Bone));
+    this.extra = gltf.animations.reduce((s, c) => s + Math.ceil(c.duration * FPS) + 1, 0) + LAYERS.reduce((s, c) => s + Math.ceil(c.secs * FPS) + 1, 0); const total = this.extra + SPARE; this.parent = skel.bones.map((b) => skel.bones.indexOf(b.parent as THREE.Bone));
     const n = names.length;
     const data = (this.bones = new Float32Array(n * 4 * total * 4));
     this.joints = new Float32Array(n * 3 * total);
     const mixer = new THREE.AnimationMixer(gltf.scene);
     const m = new THREE.Matrix4(), bind = skins[0].bindMatrix;
     let row = 0;
-    for (const clip of gltf.animations) {
-      const frames = Math.ceil(clip.duration * FPS) + 1;
-      this.clips[clip.name as Clip] = { start: row, frames, duration: clip.duration };
+    const eul = new THREE.Euler(0, 0, 0, 'YXZ'), qt = new THREE.Quaternion(), qw = new THREE.Quaternion(), all = [...gltf.animations.map((clip) => ({ clip, layer: null as Layer | null })), ...LAYERS.map((layer) => ({ clip: gltf.animations.find((c) => c.name === layer.from)!, layer: layer as Layer | null }))];
+    for (const { clip, layer } of all) {
+      const secs = layer?.secs ?? clip.duration, frames = Math.ceil(secs * FPS) + 1;
+      this.clips[(layer?.name ?? clip.name) as Clip] = { start: row, frames, duration: secs };
       mixer.stopAllAction();
       const action = mixer.clipAction(clip).play();
       for (let f = 0; f < frames; f++, row++) {
-        action.time = Math.min(f / FPS, clip.duration - 1e-4);
+        action.time = Math.min(layer ? Math.max(0, layer.at(f / FPS)) : f / FPS, clip.duration - 1e-4);
         mixer.update(0);
         gltf.scene.updateMatrixWorld(true);
+        if (layer) { const turn = layer.turn(f / FPS); for (const b of skel.bones) { const r = turn[b.name]; if (!r) continue; b.getWorldQuaternion(qw); qw.premultiply(qt.setFromEuler(eul.set(r[0], r[1], r[2]))); b.quaternion.copy(b.parent!.getWorldQuaternion(qt).invert().multiply(qw)); b.updateMatrixWorld(true); } }
         for (let j = 0; j < n; j++) {
           m.multiplyMatrices(skel.bones[j].matrixWorld, skel.boneInverses[j]).multiply(bind);
           m.toArray(data, (row * n + j) * 16);
