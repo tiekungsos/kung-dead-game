@@ -22,7 +22,7 @@ export interface Stance { gun?: GunId; aim?: number; sprint?: number; twist?: nu
 /** Cuts from the right, from above, from the left, and a throw. */
 export type Blow = 'h_cut' | 'h_chop' | 'h_backcut' | 'h_throw'; export const BLOWS: Blow[] = ['h_cut', 'h_chop', 'h_backcut'];
 /** Where the weapon hangs: distance from its origin back to the butt; 0 for one held out in both hands, -1 for one carried at the hip. */
-const BUTT: Record<GunId, number> = { pistol: 0, smg: 0.21, rifle: 0.3, shotgun: 0.42, lmg: 0.43, launcher: 0.29, flamer: 0.25, arc: 0.31, minigun: -1, saw: -1, ak: 0.3, revolver: 0, sniper: 0.4, double: 0.2, crossbow: 0.3 };
+const BUTT: Record<GunId, number> = { pistol: 0, smg: 0.21, rifle: 0.385, shotgun: 0.42, lmg: 0.43, launcher: 0.29, flamer: 0.25, arc: 0.31, minigun: -1, saw: -1, ak: 0.385, revolver: 0, sniper: 0.42, double: 0.3, crossbow: 0.385 };
 /** The boots reach this far under the ankle. */
 const SOLE = 0.08;
 const MOVES = ['h_walk', 'h_jog', 'h_run', 'h_ready', 'h_back', 'h_rev', 'h_left', 'h_right', 'h_creep'] as const; type Step = (typeof MOVES)[number];
@@ -183,8 +183,8 @@ export class Hero {
   /** Put a weapon where it belongs: butt in the shoulder, a pistol out in front of the chest, heavy things at the hip. */
   mount(o: THREE.Object3D, id: GunId, fwd: THREE.Vector3, right: THREE.Vector3, s: { aim?: number; back?: number; run?: number; busy?: number; up?: number } = {}) {
     const aim = s.aim ?? 0, down = 1 - (s.up ?? 1), back = s.back ?? 0, run = s.run ?? 0, busy = s.busy ?? 0, z = BUTT[id]; if (!this.body) return; // it hangs from shoulders that move, and so moves with every step
-    if (z > 0) { this.bone('RightArm').getWorldPosition(o.position); o.position.addScaledVector(right, -0.055 - run * 0.05 - down * 0.02).addScaledVector(fwd, z + 0.03 - back * 0.045 - run * 0.03 - down * 0.04); o.position.y += 0.03 + aim * 0.01 - run * 0.15 - busy * 0.06 - down * (1 - run) * 0.14; }
-    else { this.bone('neck').getWorldPosition(o.position); if (z < 0) { o.position.addScaledVector(right, 0.17).addScaledVector(fwd, 0.24 - back * 0.03); o.position.y -= 0.42; } else { o.position.addScaledVector(right, 0.055 - down * 0.015).addScaledVector(fwd, 0.5 - back * 0.05 - run * 0.06 - busy * 0.12 - down * 0.17); o.position.y += 0.085 - busy * 0.08 - down * 0.36; } }
+    if (z > 0) { this.bone('RightArm').getWorldPosition(o.position); o.position.addScaledVector(right, -0.055 - run * 0.05 - down * 0.02).addScaledVector(fwd, z + 0.03 - back * 0.045 - run * 0.03 - down * 0.04); o.position.y += (id === 'rifle' || id === 'ak' || id === 'crossbow' ? 0 : 0.03) + aim * 0.01 - run * 0.15 - busy * 0.06 - down * (1 - run) * 0.14; }
+    else { this.bone('neck').getWorldPosition(o.position); if (z < 0) { const big = id === 'minigun'; o.position.addScaledVector(right, big ? 0.12 : 0.17).addScaledVector(fwd, (big ? 0.37 : 0.24) - back * 0.03); o.position.y -= big ? 0.44 : 0.42; /* its box of rounds clears the belly */ o.position.y = Math.max(o.position.y, this.root.position.y + (big ? 0.54 : 0.46)); /* and the floor, when its owner crouches */ } else { o.position.addScaledVector(right, 0.055 - down * 0.015).addScaledVector(fwd, 0.5 - back * 0.05 - run * 0.06 - busy * 0.12 - down * 0.17); o.position.y += 0.085 - busy * 0.08 - down * 0.36; } }
   }
   /** Turn a weapon that already points where its owner looks: muzzle down and a little across when it is lowered, across the chest at a run. */
   hang(o: THREE.Object3D, id: GunId, up: number, run = 0) { const d = (1 - up) * (1 - run), z = BUTT[id], heavy = z < 0; o.rotateX(-d * (heavy ? 0.12 : z ? 0.62 : 0.8) - run * (heavy ? 0.15 : 0.55)); o.rotateY(d * (heavy ? 0.05 : z ? 0.34 : 0.12) + run * (heavy ? 0.1 : 0.6)); }
@@ -207,6 +207,7 @@ export class Hero {
     if (carry) { this.clench('Left', short(id) ? 0.34 : 0.85); if (short(id)) return; const post = id === 'smg' || id === 'launcher', f = post ? mix(0.3, 0.95, 0.05) : mix(-0.05, 0.97, 0.2); if (post) this.take('Left', h.clone().addScaledVector(f, -0.08).addScaledVector(z, 0.034), f, z.clone().negate().addScaledVector(x, 0.3)); else this.take('Left', h.clone().addScaledVector(f, -0.075).addScaledVector(y, -0.04), f, y, z.clone().multiplyScalar(0.4)); return; }
     if (short(id)) { const f = mix(0.93, 0.35, -0.1); /* the palm lies over the right hand's fingertips, the knuckles are ahead of the grip */ this.take('Left', g.clone().addScaledVector(x, -0.074).addScaledVector(z, -0.05).addScaledVector(y, -0.012), f, x); }
     else if (id === 'smg' || id === 'launcher') { const f = mix(0.97, 0.1, -0.1); this.take('Left', h.clone().addScaledVector(f, -0.085).addScaledVector(x, -0.028), f, x); }
+    else if (id === 'minigun') { const f = mix(0.42, 0.88, -0.12); this.take('Left', o.getWorldPosition(new THREE.Vector3()).addScaledVector(y, 0.174).addScaledVector(z, 0.015).addScaledVector(f, -0.075).addScaledVector(y, 0.028), f, y.clone().negate(), null, new THREE.Vector3(0, -0.5, 0).addScaledVector(x, -1)); } // over the carrying handle
     else if (id === 'saw') { const f = mix(0.35, 0.85, -0.2); this.take('Left', h.clone().addScaledVector(f, -0.08).addScaledVector(y, 0.03), f, y.clone().negate()); }
     else { const f = mix(0.74, 0.62, 0.12); this.take('Left', h.clone().addScaledVector(f, -0.075).addScaledVector(y, -0.04), f, y, z); }
   }
