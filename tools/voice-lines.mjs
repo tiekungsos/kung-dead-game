@@ -1,0 +1,100 @@
+// Everything anybody says aloud. Spoken Thai in both languages of the interface: this is Bangkok. The English is the subtitle.
+// [cue]: when it is said. A line is [how to say it, Thai, English] and a last 1 marks strong language, which the settings can turn off.
+// Voices are Paxa TTS Flash v2 (paxalabs.com); the directions in brackets are theirs.
+export const VOICE = { rescue: 'satay', police: 'massaman', rider: 'mooping', auntie: 'miangkham', station: 'matum', lure_woman: 'chormuang', lure_girl: 'lukchup', lure_whisper: 'woon', lure_old: 'krayasat' };
+export const SPEED = { rescue: 1.08, police: 1, rider: 1.1, auntie: 1.06, station: 0.92, lure_woman: 0.82, lure_girl: 0.8, lure_whisper: 0.72, lure_old: 0.72 };
+const angry = '[furious, shouting over gunfire]', tense = '[tense, low, out of breath]', hurt = '[in sharp pain, through clenched teeth]', glad = '[relieved, quick]', panic = '[panicked, shouting]', cocky = '[cocky, breathless grin]', firm = '[firm, commanding, loud]';
+export const LINES = {
+  rescue: {
+    start: [[tense, 'เอาล่ะ... อยู่ใกล้ ๆ กันไว้นะ', 'All right... stay close'], ['[steeling himself, quiet]', 'กู้ภัยเก่งมาแล้ว ไปกันเถอะ', 'Keng from rescue. Let’s move']],
+    gun: [[glad, 'ได้ปืนแล้ว แจ๋วเลย!', 'Got a gun. Nice!'], [cocky, 'กระบอกนี้แหละที่รออยู่', 'This is the one I wanted'], [glad, 'โอเค เบามือดี', 'Okay, feels good']],
+    ammo: [[glad, 'กระสุน! โชคดีว่ะ', 'Ammo! Lucky me'], [tense, 'เก็บกระสุนไว้ก่อน', 'I’ll take the ammo']],
+    med: [[glad, 'กล่องยา... ต้องใช้แน่', 'Medkit... I’ll need that'], [glad, 'ได้ยาแล้ว', 'Got a medkit']],
+    big: [['[amazed, laughing]', 'โห! ของหนักมาแล้วเว้ย!', 'Whoa! Now that’s heavy!'], [cocky, 'เจอกันหน่อยไอ้พวกผี!', 'Come and get it, you freaks!']],
+    reload: [[panic, 'เปลี่ยนแม็ก!', 'Reloading!'], [tense, 'แป๊บนึง ใส่กระสุน!', 'One second, reloading!']],
+    dry: [[angry, 'เชี่ย! กระสุนหมด!', 'Shit! I’m out!', 1], [panic, 'หมดแล้ว กระสุนหมด!', 'Empty! I’m empty!']],
+    hurt: [[hurt, 'โอ๊ย! แม่งเอ๊ย!', 'Agh! Damn it!', 1], [hurt, 'เหี้ย! มันกัดกู!', 'Fuck! It bit me!', 1], [hurt, 'อ๊าก! ปล่อยนะ!', 'Aagh! Let go!']],
+    low: [['[weak, shaking, in pain]', 'ไม่ไหวแล้ว... เลือดออกเยอะมาก', 'Can’t... I’m losing a lot of blood'], ['[weak, scared]', 'อย่าเพิ่งตายนะเก่ง... อย่าเพิ่ง', 'Don’t die on me, Keng... not yet']],
+    spree: [[angry, 'ตายซะไอ้สัส!', 'Die, you bastards!', 1], [cocky, 'เข้ามาอีกสิวะ!', 'Come on, more of you!'], [angry, 'ลงนรกไปให้หมด!', 'All of you, go to hell!']],
+    boss: [['[horrified, whispering, then louder]', 'ตัวเหี้ยอะไรวะนั่น...', 'What the hell is that thing...', 1], [panic, 'ตัวใหญ่มาแล้ว! ระวัง!', 'Big one! Watch out!']],
+    win: [['[exhausted, relieved, laughing]', 'ล้มแล้ว! มันล้มแล้ว!', 'It’s down! It’s down!']],
+    throw: [[panic, 'ระเบิด! หลบ!', 'Grenade! Get down!'], [angry, 'เอานี่ไปแดก!', 'Eat this!', 1]],
+    find: [[glad, 'เจอแล้ว!', 'Found it!'], [glad, 'ได้มาแล้ว ไปต่อ!', 'Got it, keep going!']],
+    run: [[panic, 'มันคลั่งแล้ว! วิ่ง!', 'They’ve gone mad! Run!']],
+    down: [['[dying, fading]', 'ขอโทษนะ... ทุกคน', 'I’m sorry... everyone']],
+  },
+  police: {
+    start: [[firm, 'ตรวจอาวุธให้พร้อม แล้วตามผมมา', 'Check your weapons and follow me'], ['[grim, low]', 'คืนนี้ไม่มีกำลังเสริม มีแค่พวกเรา', 'No backup tonight. Just us']],
+    gun: [['[approving, low]', 'อาวุธดี ใช้ได้', 'Good weapon. It’ll do'], [firm, 'ยึดไว้เป็นของหลวง', 'Seized for official use'], ['[satisfied]', 'แบบนี้ค่อยสูสีหน่อย', 'Now it’s a fair fight']],
+    ammo: [['[calm, clipped]', 'ได้กระสุนเพิ่ม', 'More ammunition'], ['[calm, clipped]', 'อย่ายิงทิ้งยิงขว้าง', 'Make every round count']],
+    med: [['[calm, clipped]', 'เก็บชุดทำแผลไว้', 'Taking the medkit'], ['[tired]', 'แก่แล้ว เจ็บบ่อย', 'I’m old. I get hurt a lot']],
+    big: [['[impressed, deep chuckle]', 'ของหนักแบบนี้ ไม่ได้จับมาสิบปี', 'Haven’t held one of these in ten years'], [firm, 'ถอยไป ผมจัดการเอง!', 'Stand back, I’ll handle this!']],
+    reload: [[firm, 'บรรจุกระสุน! คุมให้ด้วย!', 'Reloading! Cover me!'], [firm, 'เปลี่ยนแม็ก!', 'Changing mag!']],
+    dry: [[angry, 'บัดซบ! กระสุนหมด!', 'Damn it! I’m out!', 1], [firm, 'กระสุนหมด! ใช้มีด!', 'Out of ammo! Going to blades!']],
+    hurt: [[hurt, 'อึก! ไอ้เวรเอ๊ย!', 'Ugh! You bastard!', 1], [hurt, 'แค่ถลอก... ไอ้ชาติชั่ว!', 'Just a scratch... you filth!', 1], [hurt, 'โอ๊ย! ออกไป!', 'Agh! Get off!']],
+    low: [['[weak, stubborn]', 'ยังไม่ถึงเวลาเกษียณ... ยังไม่ตาย', 'Not retired yet... not dead yet'], ['[weak, heavy breathing]', 'ขอพัก... แป๊บเดียว', 'Just need... a moment']],
+    spree: [[angry, 'หมอบลง! หมอบลงให้หมด!', 'Down! Everybody down!'], ['[cold, menacing]', 'ใครอยากตายอีก เข้ามา', 'Who else wants to die? Come on'], [angry, 'ไอ้พวกเดนนรก!', 'You scum of hell!', 1]],
+    boss: [['[shaken, low]', 'พระเจ้าช่วย... นั่นมันตัวอะไร', 'God help us... what is that'], [firm, 'เป้าหมายใหญ่ข้างหน้า! ยิงก้อนเรืองแสง!', 'Big target ahead! Shoot the glowing growths!']],
+    win: [['[exhausted, grim satisfaction]', 'จบไปหนึ่ง เหลืออีกเท่าไหร่', 'One down. How many more']],
+    throw: [[firm, 'ระเบิดออก! หมอบ!', 'Frag out! Get down!'], [angry, 'รับไปซะ!', 'Take this!']],
+    find: [['[pleased, low]', 'พบแล้ว', 'Found it'], [firm, 'ได้ของแล้ว เคลื่อนที่!', 'Got it. Move out!']],
+    run: [[firm, 'พวกมันคลั่งแล้ว! ถอยก่อน!', 'They’ve gone mad! Fall back!']],
+    down: [['[dying, fading]', 'ฝาก... ที่เหลือด้วย', 'The rest... is up to you']],
+  },
+  rider: {
+    start: [[cocky, 'ไปไหนดีน้อง เดี๋ยวพี่ไปส่ง', 'Where to, friend? I’ll take you there'], ['[nervous laugh]', 'คืนนี้ลูกค้าน่ากลัวทุกคนเลยว่ะ', 'All my customers look scary tonight']],
+    gun: [['[delighted]', 'อู้หู ของดีนี่หว่า!', 'Ooh, that’s the good stuff!'], [cocky, 'แลกกับค่าวินพอดี', 'Worth a full day’s fares'], [cocky, 'เท่ขึ้นเยอะเลยกู', 'Damn, I look good', 1]],
+    ammo: [[glad, 'กระสุนจ้า ขอบใจนะ', 'Ammo. Thank you kindly'], [glad, 'เติมน้ำมัน เอ้ย เติมกระสุน!', 'Fuel up. I mean, ammo up!']],
+    med: [[glad, 'ยามาแล้ว รอดแล้วกู', 'Medicine! I might live'], [glad, 'เก็บยาไว้ก่อน', 'I’ll keep this medkit']],
+    big: [['[wildly excited, laughing]', 'โคตรใหญ่! วันนี้พี่จัดเต็ม!', 'It’s huge! Full service today!'], [cocky, 'หลบไปน้อง ของแรงมา!', 'Move over, hot stuff coming through!']],
+    reload: [[panic, 'เดี๋ยว ๆ ใส่กระสุนก่อน!', 'Wait, wait, reloading!'], [panic, 'รีโหลด! กันให้พี่ที!', 'Reloading! Cover me!']],
+    dry: [[angry, 'ฉิบหาย! หมดเกลี้ยง!', 'Oh shit! All gone!', 1], [panic, 'หมด! หมดแล้วจ้า!', 'Empty! Totally empty!']],
+    hurt: [[hurt, 'โอ๊ย! ไอ้เหี้ย เจ็บ!', 'Ow! Fuck, that hurts!', 1], [hurt, 'แม่ง! กัดทำไมวะ!', 'Damn! What’d you bite me for!', 1], [hurt, 'โอ๊ย! เสื้อวินกู!', 'Ow! My vest!']],
+    low: [['[weak, trying to joke]', 'พี่ว่า... พี่ไม่ไหวละน้อง', 'I think... I’m about done, friend'], ['[weak, scared]', 'แม่จ๋า... ช่วยด้วย', 'Mama... help me']],
+    spree: [[cocky, 'คิวต่อไป เชิญเลย!', 'Next in the queue, please!'], [angry, 'แดกลูกปืนกูไป!', 'Eat my bullets!', 1], ['[laughing, manic]', 'ซิ่งไปนรกเลยไอ้พวกผี!', 'Express ride to hell, you freaks!']],
+    boss: [['[terrified, voice cracking]', 'ตัวนั้นซ้อนมอไซค์ไม่ได้แน่ ๆ', 'That one is not fitting on my bike'], [panic, 'ชิบหายแล้ว! ตัวใหญ่มา!', 'We’re screwed! Big one!', 1]],
+    win: [['[laughing in relief]', 'ล้มแล้วโว้ย! พี่วินชนะ!', 'It’s down! Win wins!']],
+    throw: [[cocky, 'ของฝากจากพี่วิน!', 'A gift from Win!'], [panic, 'ระเบิด ๆ ๆ! หลบ!', 'Grenade, grenade! Move!']],
+    find: [['[delighted]', 'นี่ไง เจอแล้ว!', 'Here it is!'], [glad, 'ได้แล้ว บึ่งต่อเลย!', 'Got it, full throttle!']],
+    run: [[panic, 'เผ่นเถอะ! มันบ้ากันหมดแล้ว!', 'Bolt! They’ve all gone crazy!']],
+    down: [['[dying, faint smile]', 'ถึง... ปลายทางแล้ว', 'End... of the line']],
+  },
+  auntie: {
+    start: [['[scolding, brisk]', 'เอ้า! ยืนบื้ออะไร ไปสิ!', 'Well? What are you gaping at? Move!'], ['[grim, muttering]', 'น้ำท่วมยังไม่พอ ผีมาอีก', 'As if the flood wasn’t enough. Now ghosts']],
+    gun: [['[pleased, gruff]', 'อันนี้ดี ตบทีเดียวตาย', 'This one’s good. One slap and they’re dead'], ['[haggling tone]', 'ของฟรีใครไม่เอาก็โง่', 'Only a fool turns down free stuff'], ['[gruff]', 'หนักกว่ากระทะเจ๊อีก', 'Heavier than my wok']],
+    ammo: [['[pleased, gruff]', 'กระสุน เก็บไว้ก่อน', 'Bullets. I’ll have those'], ['[haggling tone]', 'แถมมาอีกหน่อยสิ', 'Throw in a few more']],
+    med: [['[gruff]', 'ยา เก็บไว้ อย่าให้ใครหยิบ', 'Medicine. Nobody else touch it'], ['[sighing]', 'เข่าเจ๊ก็ไม่ดีอยู่แล้ว', 'My knees were bad already']],
+    big: [['[wicked laugh]', 'มา! เจ๊จะเสิร์ฟให้หมดร้าน!', 'Come! I’m serving the whole shop!'], ['[amazed]', 'ต๊าย! ใหญ่กว่าเตาเจ๊อีก!', 'My! It’s bigger than my stove!']],
+    reload: [['[impatient, shouting]', 'เดี๋ยว! ใส่กระสุนอยู่!', 'Wait! I’m loading!'], ['[impatient, shouting]', 'รอคิวสิ! ใส่กระสุนก่อน!', 'Wait your turn! Loading!']],
+    dry: [[angry, 'ไอ้ปืนเวร! หมดอีกแล้ว!', 'Damn gun! Empty again!', 1], ['[annoyed]', 'หมดแล้ว! เอามีดก็ได้วะ!', 'Empty! Fine, a knife then!']],
+    hurt: [[hurt, 'โอ๊ย! อีผีบ้า!', 'Ow! You crazy ghost bitch!', 1], [hurt, 'ไอ้สัตว์! กล้ากัดเจ๊เหรอ!', 'You animal! You dare bite me!', 1], [hurt, 'โอ๊ย! แก่แล้วนะ!', 'Ow! I’m an old woman!']],
+    low: [['[weak, stubborn]', 'เจ๊ยังไม่ตาย... ยังเก็บหนี้ไม่ครบ', 'I’m not dead... people still owe me money'], ['[weak, breathless]', 'ขอนั่ง... พักหน่อย', 'Let me sit... a moment']],
+    spree: [[angry, 'มาอีกสิ! เจ๊ไม่กลัวพวกมึงหรอก!', 'Come on! I’m not scared of you!', 1], ['[mocking, loud]', 'หมดคิวแล้วจ้า กลับหลุมไป!', 'We’re closed! Back to your graves!'], [angry, 'ไอ้พวกกินไม่จ่าย!', 'You eat and never pay!']],
+    boss: [['[shocked]', 'ว้าย! ตัวอะไรใหญ่โตขนาดนั้น!', 'Eek! What is that huge thing!'], [angry, 'ไอ้อ้วน! มานี่ เดี๋ยวเจ๊สับให้!', 'Hey fatso! Come here and get chopped!', 1]],
+    win: [['[triumphant, out of breath]', 'เห็นไหม! บอกแล้วอย่ามาแหยมกับเจ๊!', 'See? I told you not to mess with me!']],
+    throw: [['[shouting]', 'ร้อน ๆ มาแล้วจ้า!', 'Hot stuff, coming through!'], [panic, 'หลบ! ระเบิด!', 'Move! Grenade!']],
+    find: [['[pleased]', 'นี่ไง อยู่นี่เอง', 'There you are'], ['[brisk]', 'ได้แล้ว ไป ๆ ๆ!', 'Got it. Go, go, go!']],
+    run: [[panic, 'วิ่งสิไอ้หนู! มันบ้าแล้ว!', 'Run, kid! They’ve lost it!']],
+    down: [['[dying, soft]', 'ปิดร้าน... แล้วนะ', 'Shop’s... closed now']],
+  },
+  // The dead that stand in the dark and call like people.
+  lure_woman: { call: [['[sobbing softly, pleading]', 'ช่วยด้วยค่ะ... มีใครอยู่ไหม', 'Help me, please... is anyone there'], ['[trembling, too calm]', 'พี่คะ... หนูเจ็บขา มารับหนูหน่อย', 'Please... my leg hurts, come and get me'], ['[crying, desperate]', 'อย่าทิ้งหนูไว้ตรงนี้นะ', 'Don’t leave me here']] },
+  lure_girl: { call: [['[small, sing-song, eerie]', 'แม่จ๋า... แม่อยู่ไหน', 'Mama... where are you'], ['[whimpering]', 'หนูกลัว... มาหาหนูหน่อย', 'I’m scared... come to me'], ['[giggling, wrong]', 'มาเล่นกับหนูไหม', 'Will you play with me']] },
+  lure_whisper: { call: [['[whispering, breathy, very close]', 'ทางนี้... เดินมาทางนี้', 'This way... walk this way'], ['[whispering, hollow]', 'ไม่มีอะไรหรอก... เข้ามาใกล้ ๆ สิ', 'There’s nothing here... come closer'], ['[whispering, drowned]', 'น้ำมัน... เย็นดีนะ', 'The water... is lovely and cold']] },
+  lure_old: { call: [['[weak old voice, begging]', 'ลูกเอ๊ย... ช่วยตาหน่อย', 'Child... help an old man'], ['[weak, wheezing]', 'ตาหาทางออกไม่เจอ', 'I can’t find the way out']] },
+  // A recorded announcement still running in the empty station.
+  station: {
+    open: [['[polite station announcement, bright, professional]', 'ท่านผู้โดยสารโปรดทราบ ขณะนี้สถานีสยามปิดให้บริการ', 'Attention please. Siam station is now closed'], ['[polite station announcement, professional]', 'โปรดระวังช่องว่างระหว่างพื้นชานชาลากับขบวนรถไฟ', 'Please mind the gap between the platform and the train']],
+    power: [['[polite station announcement, professional]', 'ระบบไฟฟ้ากำลังกลับมาทำงาน กรุณารอสักครู่', 'Power is being restored. Please wait a moment']],
+    train: [['[polite station announcement, professional, slightly urgent]', 'รถไฟขบวนสุดท้ายกำลังจะออกจากชานชาลาหนึ่ง', 'The last train is about to leave platform 1']],
+    late: [['[polite station announcement, calm]', 'เหลือเวลาอีกหนึ่งนาที', 'One minute remaining']],
+  },
+};
+// The survivor who turns up to help.
+const extra = {
+  rescue: [['[friendly, out of breath]', 'มาแล้วครับ กู้ภัยเก่งรายงานตัว'], [firm, 'ทางนี้ปลอดภัย ไปต่อเลย'], [tense, 'กระสุนหมด ผมขอถอยก่อน']],
+  police: [[firm, 'ตำรวจ! ก้มหัวไว้ ผมยิงคุ้มกันให้'], [firm, 'อย่าหยุดเดิน'], ['[steady, warm]', 'ผมต้องไปช่วยคนอื่นต่อ โชคดี']],
+  rider: [[cocky, 'พี่วินมารับแล้วน้อง'], [firm, 'ชิดขวาไว้ พี่คุมหลังให้'], ['[warm]', 'พี่ไปก่อนนะ เหลือกล่องยาไว้ให้']],
+  auntie: [['[loud, motherly]', 'ไอ้หนู! เจ๊มาช่วยแล้ว'], ['[loud, urging]', 'ยิงมันเลย ไม่ต้องกลัว'], ['[warm, tired]', 'เจ๊หมดกระสุนแล้ว ดูแลตัวเองด้วยนะ']],
+};
+for (const [who, l] of Object.entries(extra)) LINES[who].ally = l.map(([d, th]) => [d, th, '']); // the words are already on screen

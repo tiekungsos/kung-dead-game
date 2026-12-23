@@ -24,7 +24,8 @@ export class Sound {
     const s = c.createBufferSource(); s.buffer = this.noise; s.loop = true; const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 2600; f.Q.value = 0.4;
     const g = c.createGain(); g.gain.value = 0; s.connect(f).connect(g).connect(this.out); s.start(); this.bed = { g, f };
     // Low drone
-    for (const hz of [41, 43.7]) { const o = c.createOscillator(); o.frequency.value = hz; const q = c.createGain(); q.gain.value = 0.03; o.connect(q).connect(this.out); o.start(); }
+    for (const hz of [38.9, 39.1]) { // the note the music stands on
+      const o = c.createOscillator(); o.frequency.value = hz; const q = c.createGain(); q.gain.value = 0.018; o.connect(q).connect(this.out); o.start(); }
   }
   private prepare(c: AudioContext) {
     const add = (k: string, x: Float32Array, sr: number) => { const b = c.createBuffer(1, x.length, sr); b.copyToChannel(x as Float32Array<ArrayBuffer>, 0); (this.takes.get(k) ?? this.takes.set(k, []).get(k)!).push(b); };
@@ -126,6 +127,18 @@ export class Sound {
     const d = Math.hypot(p.x - this.ear.x, p.z - this.ear.z), voice = typeof speechSynthesis === 'undefined' ? undefined : speechSynthesis.getVoices().find((v) => v.lang.toLowerCase().startsWith('th'));
     if (voice && this.ctx) { const u = new SpeechSynthesisUtterance(['ช่วยด้วยค่ะ', 'มีใครอยู่ไหม', 'ทางนี้ ช่วยด้วย'][Math.floor(Math.random() * 3)]); u.voice = voice; u.lang = 'th-TH'; u.pitch = 0.55 + Math.random() * 0.2; u.rate = 0.72; u.volume = Math.max(0.12, Math.min(0.8, 1 - d / 34)); speechSynthesis.speak(u); return; }
     const n = this.at(p, 0.5, 16); if (n) for (const [i, f] of [420, 520, 390].entries()) this.tone(n, 'triangle', f, f * 0.7, 0.42, 0.6, i * 0.45);
+  }
+  /** A recording by its address; null when it is not there or cannot be read. */
+  async fetch(url: string): Promise<AudioBuffer | null> { for (let i = 0; i < 40 && !this.ctx; i++) await new Promise((r) => setTimeout(r, 250)); if (!this.ctx) return null; try { const r = await fetch(url); return r.ok && !/html/.test(r.headers.get('content-type') ?? '') ? await this.ctx.decodeAudioData(await r.arrayBuffer()) : null; } catch { return null; } }
+  private hall: ConvolverNode | null = null;
+  /** The tail of a big tiled room, shared by everything that needs one. */
+  private room() { if (this.hall) return this.hall; const c = this.ctx!, n = c.sampleRate * 2.6, b = c.createBuffer(2, n, c.sampleRate); for (let k = 0; k < 2; k++) { const d = b.getChannelData(k); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3.2) * (i < c.sampleRate * 0.02 ? i / (c.sampleRate * 0.02) : 1); } this.hall = c.createConvolver(); this.hall.buffer = b; const g = c.createGain(); g.gain.value = 0.5; this.hall.connect(g).connect(this.out); return this.hall; }
+  /** Somebody speaking: near (you or a friend), over the station's loudspeakers, or one of the dead calling from the dark. Returns a way to cut it short. */
+  speak(a: AudioBuffer, p: Vector3 | null, how: 'near' | 'station' | 'lure'): (() => void) | null {
+    if (!this.ctx) return null; const c = this.ctx, t = c.currentTime, s = c.createBufferSource(), g = c.createGain(), pan = c.createStereoPanner(), f = c.createBiquadFilter(), wet = c.createGain(); s.buffer = a; let v = how === 'station' ? 0.4 : 1.15, d = 0;
+    if (p) { const dx = p.x - this.ear.x, dz = p.z - this.ear.z; d = Math.hypot(dx, dz); v *= 1 / (1 + (d / (how === 'lure' ? 15 : 12)) ** 2); if (d > 0.5) pan.pan.value = ((dx * Math.cos(this.ear.yaw) - dz * Math.sin(this.ear.yaw)) / d) * 0.8; } if (v < 0.02) return null;
+    if (how === 'station') { f.type = 'bandpass'; f.frequency.value = 1500; f.Q.value = 0.7; wet.gain.value = 0.9; } else { f.type = 'lowpass'; f.frequency.value = 13000 / (1 + d * 0.14); wet.gain.value = how === 'lure' ? 0.55 : 0.07; } if (how === 'lure') s.playbackRate.value = 0.93;
+    g.gain.value = v; s.connect(f).connect(g); g.connect(pan).connect(this.out); g.connect(wet).connect(this.room()); s.start(); if (how !== 'station') this.score?.duck(a.duration, how === 'lure' ? 0.7 : 0.55); return () => { g.gain.setTargetAtTime(0, c.currentTime, 0.03); s.stop(Math.max(t, c.currentTime) + 0.15); };
   }
   splash(p: Vector3 | null, v = 0.2) { const n = this.at(p, v); if (n) this.burst(n, 'bandpass', 700, 1700, 0.22, 1); }
   /** One stride: boot or water, then the kit shifting on the body. */

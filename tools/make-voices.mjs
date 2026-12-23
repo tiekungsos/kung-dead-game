@@ -1,0 +1,18 @@
+// Speech for the game, made once with Paxa Labs and kept as files: node tools/make-voices.mjs [--plan] [--only rescue.hurt]
+// The key is read from PAXA_API_KEY or ../.paxa-key; it never goes into the repository, a log or the page. Lines already made are skipped.
+import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto'; import { fileURLToPath } from 'node:url';
+import { LINES, VOICE, SPEED } from './voice-lines.mjs';
+const here = path.dirname(fileURLToPath(import.meta.url)), OUT = path.join(here, '../public/talk'), KEYFILE = path.join(here, '../../.paxa-key'), LOG = path.join(here, 'voices.made.json'), plan = process.argv.includes('--plan'), only = process.argv[process.argv.indexOf('--only') + 1] ?? '', pick = process.argv.includes('--only');
+const LIMIT = +(process.env.PAXA_MAX_CREDITS ?? 100), made = fs.existsSync(LOG) ? JSON.parse(fs.readFileSync(LOG)) : {}, jobs = [], index = {};
+for (const [who, cues] of Object.entries(LINES)) for (const [cue, l] of Object.entries(cues)) l.forEach(([how, th, en, strong], i) => { const file = `${who}/${cue}${i}.mp3`, body = { text: `${how} ${th}`, voice: VOICE[who], model: 'paxa-tts-flash-v2', format: 'mp3', speed: SPEED[who], language: 'th' }, sum = crypto.createHash('sha1').update(JSON.stringify(body)).digest('hex').slice(0, 12); ((index[who] ??= {})[cue] ??= []).push({ th, en, ...(strong ? { x: 1 } : {}) }); if ((made[file] !== sum || !fs.existsSync(path.join(OUT, file))) && (!pick || `${who}.${cue}`.startsWith(only))) jobs.push({ file, body, sum }); });
+const chars = jobs.reduce((n, j) => n + Math.max(10, [...j.body.text].length), 0); console.log(`${jobs.length} lines to make, ${chars} characters, about ${(chars / 100).toFixed(1)} credits (limit ${LIMIT})`);
+fs.mkdirSync(OUT, { recursive: true }); fs.writeFileSync(path.join(OUT, 'lines.json'), JSON.stringify(index)); if (plan) process.exit(0);
+const key = (process.env.PAXA_API_KEY ?? (fs.existsSync(KEYFILE) ? fs.readFileSync(KEYFILE, 'utf8') : '')).trim(); if (!key) { console.log('No key: put it in PAXA_API_KEY or in ' + path.resolve(KEYFILE)); process.exit(2); }
+if (chars / 100 > LIMIT) { console.log('Over the limit, nothing made'); process.exit(3); }
+let spent = 0, left = [...jobs]; const wait = (s) => new Promise((r) => setTimeout(r, s * 1000));
+for (let at = 0, tries = 0; at < left.length; ) {
+  const { file, body, sum } = left[at]; const r = await fetch('https://api.paxalabs.com/v1/tts', { method: 'POST', headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json', 'idempotency-key': `kd-${file.replace(/\W/g, '-')}-${sum}` }, body: JSON.stringify(body) }).catch(() => null);
+  if (r?.ok) { const b = Buffer.from(await r.arrayBuffer()); spent += +(r.headers.get('x-credits-charged') ?? 0); fs.mkdirSync(path.dirname(path.join(OUT, file)), { recursive: true }); fs.writeFileSync(path.join(OUT, file), b); made[file] = sum; fs.writeFileSync(LOG, JSON.stringify(made)); console.log(`${++at}/${left.length} ${file} ${b.length} bytes`); tries = 0; const rest = r.headers.get('x-ratelimit-remaining'), reset = +(r.headers.get('x-ratelimit-reset') ?? 0); if (rest === '0' && reset) await wait(Math.min(65, Math.max(1, reset - Date.now() / 1000 + 0.5))); continue; }
+  const e = r ? await r.json().catch(() => ({})) : {}; if ([401, 402, 403].includes(r?.status)) { console.log(`stopped: ${r.status} ${e.title ?? ''}`); break; } if (r?.status === 429 || !r || r.status >= 500) { if (++tries > 8) { console.log('stopped: too many tries'); break; } await wait(+(r?.headers.get('retry-after') ?? 6)); continue; } console.log(`skipped ${file}: ${r.status} ${e.title ?? ''} ${e.detail ?? ''}`); at++;
+}
+console.log(`done, ${spent.toFixed(2)} credits used`);
