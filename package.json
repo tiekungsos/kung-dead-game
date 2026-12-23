@@ -1,0 +1,22 @@
+{
+  "name": "krung-dead-prototype",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5173 --strictPort",
+    "build": "vite build",
+    "phone": "vite build && vite preview --host --port 4173 --strictPort",
+    "pack": "sh tools/pack.sh",
+    "typecheck": "tsc --noEmit",
+    "host": "vite build && node server/index.mjs",
+    "start": "node server/index.mjs"
+  },
+  "dependencies": {
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.188.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5"
+  }
+}

@@ -1,0 +1,1 @@
+declare module 'three/examples/jsm/libs/meshopt_simplifier.module.js' { export const MeshoptSimplifier: { ready: Promise<void>; simplifySloppy(index: Uint32Array, points: Float32Array, stride: number, lock: Uint8Array | null, target: number, error: number): [Uint32Array, number] }; }

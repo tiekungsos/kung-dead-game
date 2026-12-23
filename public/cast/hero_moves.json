@@ -1,0 +1,54 @@
+{
+ "h_idle": {
+  "speed": 0,
+  "seconds": 6.0
+ },
+ "h_fw": {
+  "speed": 1.678,
+  "seconds": 0.792
+ },
+ "h_bw": {
+  "speed": 1.174,
+  "seconds": 0.875
+ },
+ "h_sl": {
+  "speed": 1.101,
+  "seconds": 0.667
+ },
+ "h_sr": {
+  "speed": 1.1,
+  "seconds": 0.625
+ },
+ "h_run": {
+  "speed": 2.178,
+  "seconds": 0.708
+ },
+ "m_back": {
+  "speed": 0,
+  "seconds": 7.0
+ },
+ "m_akimbo": {
+  "speed": 0,
+  "seconds": 7.0
+ },
+ "m_pockets": {
+  "speed": 0,
+  "seconds": 7.0
+ },
+ "m_folded": {
+  "speed": 0,
+  "seconds": 7.0
+ },
+ "m_wave": {
+  "speed": 0,
+  "seconds": 3.458
+ },
+ "m_proud": {
+  "speed": 0,
+  "seconds": 7.0
+ },
+ "m_angry": {
+  "speed": 0,
+  "seconds": 5.0
+ }
+}

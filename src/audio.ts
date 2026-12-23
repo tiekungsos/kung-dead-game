@@ -1,0 +1,137 @@
+// Gunshots are recordings (see gunsound.ts). Zombie voices are recordings too (public/voices, built by art/tools/make_voices.py). Handling, footsteps and impacts are built in foley.ts.
+import type { Vector3 } from 'three';
+import { GunSound } from './gunsound';
+import { Score, type Mood } from './score';
+import type { GunId } from './guns';
+import { FOLEY, voice, type Cry } from './foley';
+
+export class Sound {
+  private ctx: AudioContext | null = null;
+  private out!: GainNode; private noise!: AudioBuffer; private master!: GainNode; guns!: GunSound; private takes = new Map<string, AudioBuffer[]>(); private ears!: BiquadFilterNode;
+  private ear = { x: 0, z: 0, yaw: 0 };
+  private voices = 0; score: Score | null = null; private tune = 0.8; private engine: { o: OscillatorNode[]; n: AudioBufferSourceNode; f: BiquadFilterNode; g: GainNode; kind: string } | null = null; private nextOdd = 6;
+
+  private bed: { g: GainNode; f: BiquadFilterNode } | null = null;
+  /** Rain on the street, or muffled on a roof overhead. */
+  rain(k: number, inside: boolean) { if (!this.bed || !this.ctx) return; const t = this.ctx.currentTime; this.bed.g.gain.setTargetAtTime(0.045 * Math.min(1, k * 1.3) * (inside ? 0.6 : 1), t, 0.8); this.bed.f.frequency.setTargetAtTime(inside ? 900 : 1700 + 1200 * k, t, 0.8); }
+  unlock() {
+    if (this.ctx) { void this.ctx.resume(); return; }
+    const c = (this.ctx = new AudioContext());
+    const comp = c.createDynamicsCompressor(); this.out = c.createGain(); this.out.gain.value = 1; this.master = c.createGain(); this.master.gain.value = 0.6; this.ears = c.createBiquadFilter(); this.ears.type = 'lowpass'; this.ears.frequency.value = 20000; this.out.connect(comp).connect(this.master).connect(this.ears).connect(c.destination); this.prepare(c); this.guns = new GunSound(c, this.master, this.out.gain); this.score = new Score(c, this.ears, this.tune);
+    this.noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
+    const d = this.noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    // Rain bed
+    const s = c.createBufferSource(); s.buffer = this.noise; s.loop = true; const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 2600; f.Q.value = 0.4;
+    const g = c.createGain(); g.gain.value = 0; s.connect(f).connect(g).connect(this.out); s.start(); this.bed = { g, f };
+    // Low drone
+    for (const hz of [41, 43.7]) { const o = c.createOscillator(); o.frequency.value = hz; const q = c.createGain(); q.gain.value = 0.03; o.connect(q).connect(this.out); o.start(); }
+  }
+  private prepare(c: AudioContext) {
+    const add = (k: string, x: Float32Array, sr: number) => { const b = c.createBuffer(1, x.length, sr); b.copyToChannel(x as Float32Array<ArrayBuffer>, 0); (this.takes.get(k) ?? this.takes.set(k, []).get(k)!).push(b); };
+    for (const k in FOLEY) for (let i = 0; i < (['flesh', 'boot', 'wade', 'chip', 'gear'].includes(k) ? 5 : 2); i++) add(k, FOLEY[k](c.sampleRate), c.sampleRate);
+    void this.voicesFrom(c).catch(() => { // no recordings: fall back to the modelled throat
+    const jobs: [Cry, boolean][] = []; for (const h of [false]) for (const [k, n] of [['groan', 5], ['rage', 4], ['death', 3], ['pain', 3]] as const) for (let i = 0; i < n; i++) jobs.push([k, h]); const next = () => { const j = jobs.shift(); if (!j) return; add(j[0], voice(22050, j[0], j[1]), 22050); setTimeout(next, 8); }; next(); });
+  }
+  private async voicesFrom(c: AudioContext) { const all = (await (await fetch('voices/voices.json')).json()) as Record<string, string[]>; for (const [k, files] of Object.entries(all)) this.takes.set(k, await Promise.all(files.map(async (f) => c.decodeAudioData(await (await fetch('voices/' + f)).arrayBuffer())))); }
+  /** Play one of a sound's takes, never quite the same twice. */
+  private sample(k: string, p: Vector3 | null, vol: number, range = 14, rate = 1, dull = 0) {
+    const l = this.takes.get(k); if (!l) return; const n = this.at(p, vol, range); if (!n) return; const c = this.ctx!, s = c.createBufferSource(); s.buffer = l[Math.floor(Math.random() * l.length)]; s.playbackRate.value = rate * (0.94 + Math.random() * 0.12); const d = p ? Math.hypot(p.x - this.ear.x, p.z - this.ear.z) : 0;
+    if (d > 4 || dull) { const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = dull || 14000 / (1 + d * 0.12); s.connect(f).connect(n); } else s.connect(n); s.start(); this.voices++; s.onended = () => this.voices--;
+  }
+  /** Fire snapping, at `d` metres. */
+  crackle(d: number) { if (!this.ctx || d > 16) return; const n = this.at(null, 0.16 / (1 + (d / 5) ** 2)); if (n) { this.burst(n, 'bandpass', 1400 + Math.random() * 3000, 700, 0.02 + Math.random() * 0.04, 1); if (Math.random() < 0.3) this.burst(n, 'lowpass', 420, 160, 0.4, 0.7); } }
+  /** The mains failing: a relay slams, the hum winds down. */
+  powerDown() { const n = this.at(null, 0.5); if (!n) return; this.burst(n, 'lowpass', 900, 70, 0.35, 1); this.tone(n, 'sine', 50, 21, 2.2, 0.5); this.tone(n, 'sawtooth', 100, 30, 1.4, 0.12); }
+  powerUp() { const n = this.at(null, 0.3); if (!n) return; for (let i = 0; i < 5; i++) this.burst(n, 'highpass', 5200, 3000, 0.03, 0.5, i * 0.09 + Math.random() * 0.05); this.tone(n, 'square', 100, 100, 0.5, 0.06); }
+  /** Something behind you: a short breath, close. */
+  breath(p: Vector3) { const n = this.at(p, 0.55, 7); if (!n) return; this.burst(n, 'bandpass', 520, 1500, 0.5, 0.7); this.burst(n, 'bandpass', 1300, 380, 0.9, 0.6, 0.55); }
+  foley(k: string, vol = 0.5) { this.sample(k, null, vol); }
+  walls(w: { d: number; pan: number }[], open: number) { if (this.guns) { this.guns.walls = w; this.guns.open = open; } }
+  /** A blast close by: hearing drops out and comes back. */
+  daze(k: number) { if (!this.ctx) return; const t = this.ctx.currentTime, f = this.ears.frequency; f.cancelScheduledValues(t); f.setValueAtTime(700 + 5000 * (1 - k), t); f.exponentialRampToValueAtTime(20000, t + 1 + 2.4 * k); const n = this.at(null, 0.03 * k); if (n) this.tone(n, 'sine', 5200, 5150, 2.2 * k + 0.3, 1); }
+  bodyfall(p: Vector3, wet: boolean, v: number) { if (wet) { this.sample('wade', p, Math.min(1, v * 0.3), 16, 0.8); this.splash(p, 0.25); } else this.sample('bodyfall', p, Math.min(1, v * 0.25), 14); }
+  /** `pitch` belongs to the zombie: every body keeps its own throat. */
+  cry(p: Vector3, k: Cry, pitch: number) { this.sample(k, p, k === 'groan' ? 0.75 : k === 'rage' ? 0.95 : 0.8, k === 'groan' ? 10 : 15, pitch); }
+  mute(v: boolean) { if (this.ctx) this.master.gain.value = v ? 0 : 0.6; this.score?.sleep(v); if (v) this.motor(null, 0); }
+  music(m: Mood) { this.score?.set(m); this.score?.step(); }
+  set tuneVolume(v: number) { this.tune = v; if (this.score) this.score.volume = v; }
+  /** An engine that keeps running while it is held: the chainsaw's two-stroke or the minigun's motor. `k` is throttle, 0 to 1. */
+  motor(kind: 'saw' | 'spin' | null, k: number) {
+    if (!this.ctx) return; const c = this.ctx, t = c.currentTime; if (this.engine && this.engine.kind !== kind) { const e = this.engine; e.g.gain.setTargetAtTime(0, t, 0.08); for (const o of [...e.o, e.n]) o.stop(t + 0.5); this.engine = null; } if (!kind) return;
+    if (!this.engine) { const g = c.createGain(), f = c.createBiquadFilter(), n = c.createBufferSource(), sh = c.createWaveShaper(), cv = new Float32Array(257); for (let i = 0; i < 257; i++) cv[i] = Math.tanh((i / 128 - 1) * 3.5); sh.curve = cv; g.gain.value = 0; f.type = kind === 'saw' ? 'lowpass' : 'bandpass'; f.Q.value = 1.2; n.buffer = this.noise; n.loop = true; const ng = c.createGain(); ng.gain.value = kind === 'saw' ? 0.35 : 0.5; n.connect(ng).connect(sh); const o = (kind === 'saw' ? ['sawtooth', 'square', 'sawtooth'] : ['triangle', 'sawtooth']).map((w, i) => { const q = c.createOscillator(); q.type = w as OscillatorType; const m = c.createGain(); m.gain.value = 0.5 / (i + 1); q.connect(m).connect(sh); q.start(); return q; }); sh.connect(f).connect(g).connect(this.out); n.start(); this.engine = { o, n, f, g, kind }; }
+    const e = this.engine, wob = 1 + (Math.random() - 0.5) * (kind === 'saw' ? 0.09 : 0.01), hz = (kind === 'saw' ? 34 + 92 * k : 60 + 420 * k) * wob; e.o.forEach((o, i) => o.frequency.setTargetAtTime(hz * [1, 0.5, 2.02][i], t, 0.03)); e.f.frequency.setTargetAtTime(kind === 'saw' ? 700 + 3000 * k : 500 + 1500 * k, t, 0.05); e.g.gain.setTargetAtTime(kind === 'saw' ? 0.07 + 0.2 * k : 0.13 * k, t, 0.05);
+  }
+  /** Every throat at once: a low hum while they stand frozen, then the scream that lets them go. */
+  chorus(ps: Vector3[], loud: boolean) { ps.slice(0, 7).forEach((p, i) => setTimeout(() => this.sample(loud ? 'rage' : 'groan', p, loud ? 1.3 : 0.9, 30, loud ? 0.8 + i * 0.12 : 0.34 + i * 0.035), i * (loud ? 45 : 260))); const n = this.at(null, loud ? 0.5 : 0.32); if (!n) return; if (loud) { for (const f of [311, 330, 466, 494, 1244]) this.tone(n, 'sawtooth', f * 0.7, f * 1.06, 1.5, 0.11); this.burst(n, 'bandpass', 900, 4200, 1.1, 0.5); this.tone(n, 'sine', 52, 30, 1.6, 0.9); } else for (const f of [58, 61.5, 87, 92.3, 1310]) this.tone(n, 'triangle', f, f * 1.03, 4.6, f > 1000 ? 0.03 : 0.42); }
+  /** Rotor blades somewhere above, then the drop. */
+  chopper() { const n = this.at(null, 0.5); if (n) for (let i = 0; i < 34; i++) { const q = Math.sin((i / 34) * Math.PI); this.burst(n, 'lowpass', 240, 60, 0.09, 0.7 * q, i * 0.105); } }
+  /** The building and the city, now and then: a drip, bending steel, a siren that nobody answers, wind. */
+  odd(dt: number, inside: boolean) {
+    if (!this.ctx || (this.nextOdd -= dt) > 0) return; this.nextOdd = 1.6 + Math.random() * 5; const pan = this.ctx.createStereoPanner(), g = this.ctx.createGain(); pan.pan.value = Math.random() * 1.6 - 0.8; g.gain.value = 1; g.connect(pan).connect(this.out); const r = Math.random();
+    if (r < (inside ? 0.55 : 0.2)) { const f = 900 + Math.random() * 1400, n = 1 + Math.floor(Math.random() * 3); for (let i = 0; i < n; i++) for (let e = 0; e < 3; e++) this.tone(g, 'sine', f * (1 + i * 0.1), f * 1.9, 0.07, 0.07 / (1 + e * 1.6), i * 0.5 + e * 0.13); }
+    else if (r < 0.68) { const f = 70 + Math.random() * 90, l = 1 + Math.random() * 1.6; this.tone(g, 'sawtooth', f, f * (0.7 + Math.random() * 0.7), l, 0.025); this.tone(g, 'triangle', f * 4.7, f * 3.9, l * 0.9, 0.022, 0.1); this.tone(g, 'triangle', f * 6.1, f * 6.9, l * 0.7, 0.014, 0.3); }
+    else if (r < 0.76 && !inside) for (let i = 0; i < 5; i++) { this.tone(g, 'sine', 520, 820, 0.9, 0.018, i * 1.8); this.tone(g, 'sine', 820, 520, 0.9, 0.018, i * 1.8 + 0.9); }
+    else if (r < 0.88) { this.burst(g, 'bandpass', 260 + Math.random() * 200, 480, 2.4, 0.09); this.burst(g, 'bandpass', 500, 220, 2.6, 0.08, 1.9); }
+    else { this.tone(g, 'sine', 48, 27, 0.9, 0.3); this.burst(g, 'lowpass', 190, 50, 1.1, 0.24); }
+  }
+  listen(p: Vector3, yaw: number) { this.ear = { x: p.x, z: p.z, yaw }; }
+
+  /** Output node placed in the world: volume by distance, pan by direction. */
+  private at(p: Vector3 | null, vol: number, range = 14): AudioNode | null {
+    if (!this.ctx || this.voices > 28) return null;
+    const g = this.ctx.createGain(), pan = this.ctx.createStereoPanner(); let v = vol;
+    if (p) {
+      const dx = p.x - this.ear.x, dz = p.z - this.ear.z, d = Math.hypot(dx, dz); v *= 1 / (1 + (d / range) ** 2 * 4);
+      if (d > 0.5) pan.pan.value = ((dx * Math.cos(this.ear.yaw) - dz * Math.sin(this.ear.yaw)) / d) * 0.8;
+    }
+    if (v < 0.004) return null;
+    g.gain.value = v; g.connect(pan).connect(this.out); return g;
+  }
+  private burst(to: AudioNode, type: BiquadFilterType, f0: number, f1: number, len: number, vol: number, delay = 0) {
+    const c = this.ctx!, t = c.currentTime + delay, s = c.createBufferSource(); s.buffer = this.noise;
+    const f = c.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + len);
+    const g = c.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
+    s.connect(f).connect(g).connect(to); s.start(t, Math.random()); s.stop(t + len); this.voices++; s.onended = () => this.voices--;
+  }
+  private tone(to: AudioNode, type: OscillatorType, f0: number, f1: number, len: number, vol: number, delay = 0) {
+    const c = this.ctx!, t = c.currentTime + delay, o = c.createOscillator(); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + len);
+    const g = c.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len); o.connect(g).connect(to); o.start(t); o.stop(t + len); this.voices++; o.onended = () => this.voices--;
+  }
+
+  shot(id: GunId) { if (!this.ctx) return; if (id === 'flamer') { const n = this.at(null, 0.42); if (n) { this.burst(n, 'bandpass', 900 + Math.random() * 500, 420, 0.13, 0.7); this.burst(n, 'lowpass', 260, 120, 0.16, 0.8); } return; } if (id === 'arc') { const n = this.at(null, 0.8); if (n) { this.burst(n, 'highpass', 6500, 1800, 0.22, 1); for (let i = 0; i < 5; i++) this.tone(n, 'square', 160 + Math.random() * 240, 60, 0.07, 0.3, i * 0.035); this.tone(n, 'sine', 90, 34, 0.5, 0.7); } return; } if (id === 'saw') return; this.guns.play(id === 'minigun' ? 'lmg' : (id as 'rifle')); }
+  /** Somebody else's rifle. */
+  shotAt(p: Vector3) { if (!this.ctx) return; const dx = p.x - this.ear.x, dz = p.z - this.ear.z, d = Math.hypot(dx, dz) || 1; this.guns.play('rifle', 0.55 / (1 + (d / 14) ** 1.5), ((dx * Math.cos(this.ear.yaw) - dz * Math.sin(this.ear.yaw)) / d) * 0.7, Math.min(1, d / 40)); }
+  /** Air parted by something heavy, and what it does when it lands. */
+  whoosh(heavy: number) { const n = this.at(null, 0.4 + heavy * 0.25); if (n) this.burst(n, 'bandpass', 420 + 500 * (1 - heavy), 1500 - 700 * heavy, 0.2 + heavy * 0.1, 0.8, 0.05); }
+  thwack(p: Vector3, blade: boolean) { this.sample('flesh', p, 1, 10); this.sample('gore', p, blade ? 0.7 : 0.45, 10); const n = this.at(p, 0.9, 9); if (n) { this.tone(n, 'sine', blade ? 130 : 95, 45, 0.12, 0.9); this.burst(n, blade ? 'highpass' : 'lowpass', blade ? 3600 : 900, blade ? 1500 : 160, 0.07, 0.6); } }
+  clang(p: Vector3) { const n = this.at(p, 0.6, 9); if (n) { for (const f of [1420, 2310, 3170]) this.tone(n, 'triangle', f, f * 0.98, 0.3, 0.12); this.burst(n, 'highpass', 5000, 2500, 0.05, 0.6); } }
+  glass(p: Vector3) { const n = this.at(p, 0.9, 16); if (n) { this.burst(n, 'highpass', 7000, 3500, 0.16, 1); for (let i = 0; i < 6; i++) this.tone(n, 'triangle', 2600 + Math.random() * 3000, 2400, 0.09, 0.14, Math.random() * 0.18); this.burst(n, 'lowpass', 500, 120, 0.5, 0.9, 0.05); } }
+  pickup(k: 'ammo' | 'med' | 'arm') { this.sample(k === 'ammo' ? 'magin' : k === 'med' ? 'cloth' : 'gear', null, 0.8); if (k === 'med') this.sample('gear', null, 0.4); }
+  casing(p: Vector3, wet: boolean, shell: boolean) { const n = this.at(p, wet ? 0.05 : 0.1, 6); if (!n) return; if (wet) { this.burst(n, 'bandpass', 1500, 900, 0.05, 1); return; } const f = shell ? 1300 : 4300 + Math.random() * 1500; for (let i = 0; i < 3; i++) this.tone(n, 'sine', f * (1 + i * 0.02), f * 0.98, shell ? 0.03 : 0.07, 1 / (i + 1), i * (0.07 - i * 0.012)); }
+  impact(p: Vector3, metal: boolean) { this.sample(metal ? 'ping' : 'chip', p, metal ? 0.4 : 0.5, 13); }
+  hit(p: Vector3, head = false) { this.sample(head ? 'skull' : 'flesh', p, head ? 0.95 : 0.7, 18); }
+  /** Quiet confirmation under the gunfire: a tick for a hit, a lower knock for a kill. */
+  ding(dead = false) { this.sample(dead ? 'down' : 'tick', null, dead ? 0.3 : 0.17); }
+  pop(p: Vector3) { this.sample('gore', p, 1, 22); const n = this.at(p, 0.9, 20); if (n) { this.burst(n, 'lowpass', 2600, 90, 0.55, 1); this.tone(n, 'sawtooth', 240, 30, 0.35, 0.4); this.burst(n, 'bandpass', 700, 2500, 0.25, 0.5, 0.05); } }
+  boom(p: Vector3) { if (!this.ctx) return; const dx = p.x - this.ear.x, dz = p.z - this.ear.z, d = Math.hypot(dx, dz), far = Math.min(1, d / 45); this.guns.play('boom', 1.25 / (1 + (d / 16) ** 1.6), d > 0.5 ? ((dx * Math.cos(this.ear.yaw) - dz * Math.sin(this.ear.yaw)) / d) * 0.7 : 0, far); const n = this.at(p, 0.35, 20); if (n) for (let i = 0; i < 14; i++) this.burst(n, 'bandpass', 900 + Math.random() * 2600, 500, 0.03 + Math.random() * 0.05, Math.random() * 0.6, 0.35 + Math.random() * 1.3); }
+  thunder() { const n = this.at(null, 0.6); if (n) for (let i = 0; i < 4; i++) this.burst(n, 'lowpass', 420, 40, 1.8, 0.7 - i * 0.12, 0.5 + i * 0.38 + Math.random() * 0.2); }
+  shock(p: Vector3) { const n = this.at(p, 0.8, 24); if (n) for (let i = 0; i < 14; i++) { this.tone(n, 'square', 90 + Math.random() * 60, 60, 0.1, 0.22, i * 0.16); this.burst(n, 'highpass', 4000, 2500, 0.07, 0.4, i * 0.16 + Math.random() * 0.1); } }
+  groan(p: Vector3, fast: boolean, pitch = 1) { this.cry(p, fast ? 'rage' : 'groan', pitch); }
+  thud(p: Vector3) { const n = this.at(p, 1.1, 16); if (n) { this.tone(n, 'sine', 62, 26, 0.4, 1); this.burst(n, 'lowpass', 300, 50, 0.3, 0.7); } }
+  roar(p: Vector3) { this.sample('groan', p, 1.6, 42, 0.52); this.sample('rage', p, 1.3, 42, 0.45); const n = this.at(p, 0.8, 40); if (n) this.tone(n, 'sine', 58, 29, 1.8, 0.8); }
+  scream(p: Vector3) { this.sample('rage', p, 1.2, 20, 1.3); this.sample('rage', p, 0.7, 20, 1.62); }
+  scuttle(p: Vector3) { const n = this.at(p, 0.5, 12); if (n) for (let i = 0; i < 6; i++) this.burst(n, 'bandpass', 3200, 2200, 0.025, 0.7, i * 0.07 + Math.random() * 0.03); }
+  /** The mimic calls in Thai when the browser has a voice for it; otherwise a hollow sob. */
+  plea(p: Vector3) {
+    const d = Math.hypot(p.x - this.ear.x, p.z - this.ear.z), voice = typeof speechSynthesis === 'undefined' ? undefined : speechSynthesis.getVoices().find((v) => v.lang.toLowerCase().startsWith('th'));
+    if (voice && this.ctx) { const u = new SpeechSynthesisUtterance(['ช่วยด้วยค่ะ', 'มีใครอยู่ไหม', 'ทางนี้ ช่วยด้วย'][Math.floor(Math.random() * 3)]); u.voice = voice; u.lang = 'th-TH'; u.pitch = 0.55 + Math.random() * 0.2; u.rate = 0.72; u.volume = Math.max(0.12, Math.min(0.8, 1 - d / 34)); speechSynthesis.speak(u); return; }
+    const n = this.at(p, 0.5, 16); if (n) for (const [i, f] of [420, 520, 390].entries()) this.tone(n, 'triangle', f, f * 0.7, 0.42, 0.6, i * 0.45);
+  }
+  splash(p: Vector3 | null, v = 0.2) { const n = this.at(p, v); if (n) this.burst(n, 'bandpass', 700, 1700, 0.22, 1); }
+  /** One stride: boot or water, then the kit shifting on the body. */
+  step(wet: boolean, hard: number) { this.sample(wet ? 'wade' : 'boot', null, (wet ? 0.3 : 0.26) * (0.6 + hard * 0.6)); this.sample('gear', null, 0.1 + hard * 0.16); }
+  hurt() { const n = this.at(null, 0.6); if (n) { this.burst(n, 'lowpass', 500, 80, 0.2, 1); this.tone(n, 'sine', 120, 50, 0.2, 1); } }
+  click() { this.sample('dry', null, 0.6); }
+  alarm() { const n = this.at(null, 0.28); if (n) for (let i = 0; i < 6; i++) this.tone(n, 'square', i % 2 ? 520 : 680, i % 2 ? 500 : 660, 0.38, 0.4, i * 0.4); }
+  chime() { const n = this.at(null, 0.35); if (n) [523, 659, 784].forEach((f, i) => this.tone(n, 'triangle', f, f, 0.35, 0.7, i * 0.1)); }
+}

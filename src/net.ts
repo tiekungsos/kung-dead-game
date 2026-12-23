@@ -1,0 +1,61 @@
+// The line to the room server. One player leads: their game runs the dead, the events and the mission, and everyone else
+// sees the same through snapshots. If the leader drops out the server names another, who carries on from the last snapshot.
+export interface Seat { id: number; name: string; hero: string; ready: boolean; away: boolean }
+export interface Room { code: string; open: boolean; seed: number; leader: number; started: boolean; seats: Seat[] }
+export type Msg = { t: string; from?: number; to?: number } & Record<string, unknown>;
+const KEY = (code: string) => 'kd.seat.' + code;
+
+export class Net {
+  me = 0; room: Room | null = null; ping = 0; lost = ''; private ws: WebSocket | null = null; private tries = 0; private closed = false; sent = 0; heard = 0;
+  on: (m: Msg) => void = () => {}; bytes: (from: number, kind: number, d: DataView) => void = () => {}; changed: () => void = () => {};
+  /** Playing with others, seated. */
+  get live() { return this.room !== null && this.room.started; }
+  get leads() { return this.room !== null && this.room.leader === this.me; }
+  /** In a match somebody else is running. */
+  get guest() { return this.live && !this.leads; }
+  get size() { return this.room ? Math.max(1, this.room.seats.length) : 1; }
+  seat(id: number) { return this.room?.seats.find((s) => s.id === id); }
+
+  /** Sit down in a room: a code, a new one, or any that is waiting. Resolves once the room's seed is known. */
+  join(how: 'code' | 'new' | 'quick', code: string, name: string, hero: string): Promise<Room> {
+    return new Promise((ok, no) => {
+      const url = new URL('ws', location.href.split(/[?#]/)[0]); url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'; const ws = (this.ws = new WebSocket(url)); ws.binaryType = 'arraybuffer'; let sat = false;
+      const kept = code && !/[?&]fresh/.test(location.search) && sessionStorage.getItem(KEY(code)); const slow = setTimeout(() => { if (!sat) { this.closed = true; ws.close(); no(new Error('เซิร์ฟเวอร์ห้องไม่ตอบ')); } }, 9000);
+      ws.onopen = () => { this.tries = 0; this.send({ t: 'join', how: kept ? 'back' : how, code, name, hero, key: kept || undefined }); };
+      ws.onmessage = (e) => {
+        if (e.data instanceof ArrayBuffer) { this.heard += e.data.byteLength; const d = new DataView(e.data); this.bytes(d.getUint8(1), d.getUint8(0), d); return; }
+        this.heard += (e.data as string).length; const m = JSON.parse(e.data as string) as Msg;
+        if (m.t === 'you') { this.me = m.id as number; sessionStorage.setItem(KEY(m.code as string), m.key as string); return; }
+        if (m.t === 'no') { this.lost = m.why as string; this.closed = true; sessionStorage.removeItem(KEY(code)); if (sat) this.changed(); else no(new Error(this.lost)); return; }
+        if (m.t === 'pong') { this.ping = performance.now() - (m.at as number); return; }
+        if (m.t === 'room') { this.room = m as unknown as Room; if (!sat) { sat = true; clearTimeout(slow); ok(this.room); } this.changed(); return; }
+        this.on(m);
+      };
+      ws.onclose = () => { clearTimeout(slow); if (this.closed) return; if (!sat && !this.room) { no(new Error('ต่อเซิร์ฟเวอร์ห้องไม่ได้')); return; } // a dropped line: try to get the seat back
+        if (this.tries++ > 14) { this.lost = 'หลุดจากห้อง'; this.changed(); return; } const c = this.room!.code; setTimeout(() => void this.join('code', c, '', hero).catch((e: Error) => { this.lost = e.message; this.changed(); }), 400 + this.tries * 350); };
+    });
+  }
+  send(m: Msg) { if (this.ws?.readyState !== 1) return; const s = JSON.stringify(m); this.sent += s.length; this.ws.send(s); }
+  raw(b: ArrayBuffer | Uint8Array) { if (this.ws?.readyState !== 1 || this.ws.bufferedAmount > 200000) return; this.sent += b.byteLength; this.ws.send(b as ArrayBuffer); }
+  beat() { this.send({ t: 'ping', at: performance.now() }); }
+  leave() { this.closed = true; if (this.room) sessionStorage.removeItem(KEY(this.room.code)); this.send({ t: 'bye' }); this.ws?.close(); this.room = null; }
+}
+
+// ---------- snapshots ----------
+export const STATES = ['rise', 'chase', 'attack', 'swim', 'dying', 'shocked', 'corpse', 'wake', 'wire', 'lure', 'stun', 'trance'] as const;
+/** What changes about one of the dead from moment to moment. 15 bytes on the wire. */
+export interface Ghost { id: number; x: number; y: number; z: number; yaw: number; state: number; speed: number; mask: number; hp: number; glow: number; flags: number }
+const ONE = 15, HEAD = 22, TAU = Math.PI * 2;
+export interface World2 { time: number; stage: number; got: number; hold: number; boss: number; bossHp: number; frenzy: number; count: number }
+export function pack(w: World2, l: Ghost[]) {
+  const d = new DataView(new ArrayBuffer(HEAD + l.length * ONE)); d.setUint8(0, 1); d.setFloat32(2, w.time); d.setUint8(6, w.stage); d.setUint8(7, w.got); d.setFloat32(8, w.hold); d.setUint16(12, w.boss); d.setFloat32(14, w.bossHp); d.setUint8(18, Math.min(255, w.frenzy * 8)); d.setUint16(20, l.length); let o = HEAD;
+  for (const g of l) { d.setUint16(o, g.id); d.setInt16(o + 2, Math.round(g.x * 60)); d.setInt16(o + 4, Math.round(g.z * 60)); d.setInt16(o + 6, Math.round(g.y * 200)); d.setUint8(o + 8, Math.round((((g.yaw % TAU) + TAU) % TAU) / TAU * 255)); d.setUint8(o + 9, g.state); d.setUint8(o + 10, Math.min(255, Math.round(g.speed * 28))); d.setUint8(o + 11, g.mask & 255); d.setUint8(o + 12, Math.max(0, Math.min(255, Math.round(g.hp * 255)))); d.setUint8(o + 13, Math.min(255, Math.round(g.glow * 60))); d.setUint8(o + 14, g.flags); o += ONE; } return d.buffer;
+}
+export function unpack(d: DataView): [World2, Ghost[]] {
+  const n = d.getUint16(20), l: Ghost[] = []; let o = HEAD; for (let i = 0; i < n && o + ONE <= d.byteLength; i++, o += ONE) l.push({ id: d.getUint16(o), x: d.getInt16(o + 2) / 60, z: d.getInt16(o + 4) / 60, y: d.getInt16(o + 6) / 200, yaw: (d.getUint8(o + 8) / 255) * TAU, state: d.getUint8(o + 9), speed: d.getUint8(o + 10) / 28, mask: d.getUint8(o + 11), hp: d.getUint8(o + 12) / 255, glow: d.getUint8(o + 13) / 60, flags: d.getUint8(o + 14) });
+  return [{ time: d.getFloat32(2), stage: d.getUint8(6), got: d.getUint8(7), hold: d.getFloat32(8), boss: d.getUint16(12), bossHp: d.getFloat32(14), frenzy: d.getUint8(18) / 8, count: n }, l];
+}
+/** One survivor, fifteen times a second. 34 bytes. */
+export interface Me { x: number; y: number; z: number; yaw: number; pitch: number; vx: number; vz: number; low: number; air: number; gun: number; hp: number; dead: boolean; wield: boolean; firing: boolean; kills: number; money: number }
+export function packMe(m: Me) { const d = new DataView(new ArrayBuffer(34)); d.setUint8(0, 2); d.setFloat32(2, m.x); d.setFloat32(6, m.y); d.setFloat32(10, m.z); d.setInt16(14, Math.round(m.yaw % TAU * 5000)); d.setInt8(16, Math.round(m.pitch * 80)); d.setInt8(17, Math.round(Math.max(-12, Math.min(12, m.vx)) * 10)); d.setInt8(18, Math.round(Math.max(-12, Math.min(12, m.vz)) * 10)); d.setUint8(19, Math.round(m.low * 100)); d.setUint8(20, Math.round(m.air * 100)); d.setUint8(21, m.gun); d.setUint8(22, Math.max(0, Math.round(m.hp))); d.setUint8(23, (m.dead ? 1 : 0) | (m.wield ? 2 : 0) | (m.firing ? 4 : 0)); d.setUint32(24, m.kills); d.setUint32(28, m.money); return d.buffer; }
+export function unpackMe(d: DataView): Me { const f = d.getUint8(23); return { x: d.getFloat32(2), y: d.getFloat32(6), z: d.getFloat32(10), yaw: d.getInt16(14) / 5000, pitch: d.getInt8(16) / 80, vx: d.getInt8(17) / 10, vz: d.getInt8(18) / 10, low: d.getUint8(19) / 100, air: d.getUint8(20) / 100, gun: d.getUint8(21), hp: d.getUint8(22), dead: !!(f & 1), wield: !!(f & 2), firing: !!(f & 4), kills: d.getUint32(24), money: d.getUint32(28) }; }

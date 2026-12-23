@@ -1,0 +1,10 @@
+node_modules
+dist
+.env
+.env.*
+!.env.example
+.claude
+*.log
+*.zip
+# match results waiting to be delivered to the platform
+.naka-*.json

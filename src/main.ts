@@ -1,0 +1,834 @@
+// KRUNG DEAD: throwaway single-player prototype. Question it answers: is shooting a big realistic horde fun and smooth in a browser?
+import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { HordeModel, LIMB, MAX, SKINS, CROWD, coreBit, type Clip, type Kind, type Part, type Skin } from './horde';
+import { City } from './city';
+import { Hero, HEROES, type HeroId } from './hero';
+import { World, type Barrel } from './siam';
+import { WATER, CURB } from './space';
+import { Mission } from './mission';
+import { START, reseed } from './plan';
+import type { Sky } from './weather';
+import { Net, STATES, pack, packMe, unpack, unpackMe, type Ghost, type Msg } from './net';
+import { Mate } from './mates';
+import { Hud } from './hud';
+import { Fx } from './fx';
+import { Sound } from './audio';
+import { arms, dress, loadGuns, loadHands, ONCE, type Gun, type GunId, type Hands } from './guns';
+import { Ally, Drop, type Prey } from './events';
+import { markOf, MARK_CSS } from './marks';
+import { ViewModel } from './viewmodel';
+import { Bodies, newPose, type Pose, type Push } from './bodies';
+import { Lens } from './lens';
+import { reseedLoot, Arsenal, KITS, MELEE, SPECIAL, POOL_OF, Swing, type Loot, type MeleeId } from './arsenal';
+import type { Dead } from './ruin';
+import { Gore, JET, POOL, SPRAY, WALL } from './gore';
+import { progress, useLite } from './load';
+import { gunPictures } from './icons';
+import { IDS, Stage } from './stage';
+
+const $ = <T extends HTMLElement>(s: string) => document.querySelector(s) as T;
+const params = new URLSearchParams(location.search);
+const touch = matchMedia('(pointer: coarse)').matches || params.has('touch');
+const store = (k: string, d: string) => params.get(k) ?? localStorage.getItem('kd.' + k) ?? d;
+const high = store('q', touch ? 'low' : 'high') === 'high';
+let cap = Math.min(200, Math.max(1, +store('n', high ? '120' : '50')));
+let mode = store('mode', 'mission');
+document.body.classList.toggle('t', touch); document.body.classList.toggle('plain', !high); useLite(!high); progress.on = (k) => { const b = $<HTMLButtonElement>('#go'); if (b.disabled) b.textContent = `กำลังโหลด ${Math.round(k * 100)}%`; };
+
+// ---------- renderer ----------
+const renderer = new THREE.WebGLRenderer({ antialias: !high, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, high ? 1.25 : touch ? 1.35 : 1));
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.4;
+renderer.shadowMap.enabled = high; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.info.autoReset = false;
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(72, 1, 0.05, 420); camera.rotation.order = 'YXZ'; camera.layers.enable(1); camera.layers.enable(2); scene.add(camera);
+
+// ---------- playing together ----------
+/** A room is joined before the city is built, because everyone in it needs the same places. */
+const net = new Net(), asked = params.get('room'); if (asked) { try { const known = asked === 'new' || asked === 'quick'; const room = await net.join(known ? asked : 'code', known ? '' : asked.toUpperCase(), localStorage.getItem('kd.name') ?? '', localStorage.getItem('kd.hero') ?? 'rescue'); reseed(room.seed); reseedLoot(room.seed); const q = new URLSearchParams(location.search); q.set('room', room.code); history.replaceState(null, '', '?' + q); mode = 'mission'; } catch (e) { net.lost = (e as Error).message; } }
+const model = new HordeModel();
+const city = new City(), [guns] = await Promise.all([loadGuns(), model.load('cast', high), city.load()]);
+await Promise.all((['office', 'aunt', 'runner'] as Skin[]).map((k) => model.loadKind(k)));
+const gore = new Gore(scene, high), layer0 = new Bodies(model), rests = layer0.settle(40); // not flushed: the first upload has to carry every row
+const world = new World(scene, high, renderer, city, gore, rests); await world.load(); const moved = clearSpots(); const mission = new Mission(world, scene);
+/** The dressing of the ruins is different every round: if something ended up on a stop, step aside to the nearest free floor. */
+function clearSpots() {
+  const S = world.space, s = world.spots, out: string[] = [], free = (p: THREE.Vector3) => { const q = p.clone(); S.collide(q, 0.36); return q.distanceTo(p) < 0.05 && Math.abs(S.surface(p.x, p.z, p.y + 0.1) - p.y) < 0.08; }, near = (p: THREE.Vector3, ok: (q: THREE.Vector3) => boolean) => { const q = p.clone(); for (let i = 0; i < 260; i++) { const d = 9 * Math.sqrt(i / 260); q.set(p.x + Math.cos(i * 2.4) * d, p.y, p.z + Math.sin(i * 2.4) * d); if (ok(q)) { if (i) { out.push(`${p.x},${p.y},${p.z} ${d.toFixed(1)}`); p.copy(q); } return; } } out.push(`${p.x},${p.y},${p.z} ไม่ได้`); };
+  S.aim(s.train.x, s.train.y, s.train.z); const go = (q: THREE.Vector3) => free(q) && S.reachable(q.x, q.z, q.y); for (const p of [s.start, s.office, ...s.fuse, s.panel]) near(p, go); near(s.generator, (q) => S.reachable(q.x, q.z, q.y)); s.safe.copy(s.start); return out;
+}
+const fx = new Fx(scene); fx.bindScale(scene);
+fx.ground = (x, z, y) => world.ground(x, z, y);
+const sound = new Sound(); fx.onCasing = (p, wet, hull) => sound.casing(p, wet, hull); world.onThunder = () => sound.thunder(); world.weather.onChange = (t) => { if (running && !quiet) say(t, 2.4); }; { const k = params.get('sky') ?? store('sky', ''), show = (v: string) => world.weather.hold((v || null) as Sky | null); if (k) show(k); for (const i of document.querySelectorAll<HTMLInputElement>('#sky input')) { i.checked = i.value === k; i.onchange = () => { localStorage.setItem('kd.sky', i.value); show(i.value); }; } }
+for (const s of model.sets.values()) s.lods.forEach((m) => scene.add(m));
+
+const torch = new THREE.SpotLight(0xf4f0e2, 58, 50, 0.62, 0.95, 1.05);
+torch.castShadow = high; torch.shadow.mapSize.set(1024, 1024); torch.shadow.camera.near = 0.3; torch.shadow.bias = -0.002; torch.shadow.normalBias = 0.03;
+scene.add(torch, torch.target);
+const gunFill = new THREE.PointLight(0xc4d8ea, 0.8, 3.4, 1.5); gunFill.position.set(-0.24, 0.26, -0.12); camera.add(gunFill); // spill from the torch, so the weapon reads in the dark
+const muzzleLight = new THREE.PointLight(0xffc070, 0, 14, 1.6); scene.add(muzzleLight);
+
+let relief = 0; const lens = new Lens(); let composer: EffectComposer | null = null, bloom: UnrealBloomPass | null = null;
+if (high) {
+  composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(1, 1) }));
+  bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.05, 0.75, 0); // no threshold and a low blend, so only truly bright things bleed
+  composer.addPass(new RenderPass(scene, camera)); composer.addPass(lens.air); composer.addPass(bloom); composer.addPass(new OutputPass()); composer.addPass(lens.film);
+}
+function resize() {
+  const w = innerWidth, h = innerHeight; camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setSize(w, h, false);
+  if (composer) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h); bloom!.setSize(w / 2, h / 2); lens.size(w * renderer.getPixelRatio(), h * renderer.getPixelRatio()); }
+}
+addEventListener('resize', resize); resize();
+
+// ---------- player ----------
+const P = { pos: world.spots.start.clone(), vel: new THREE.Vector3(), vy: 0, yaw: 0, pitch: 0, hp: 100, hurtAt: -9, dead: 0, third: false, view: 0, aim: 0, bob: 0, step: 0, speed: 0, sprint: 0, running: false, crouch: false, low: 0, slide: 0, air: false, lookX: 0, lookY: 0, stamina: 100, safe: world.spots.start.clone(), hits: [] as { a: number; t: number }[] };
+let gun: Gun = guns.find((g) => g.id === store('gun', 'rifle') && KITS[g.id]) ?? guns[2]; let cool = 0, reloading = 0, recoil = 0, kickPitch = 0, climb = 0, heat = 0, daze = 0, bloomSpread = 0;
+const arsenal = new Arsenal(), swing = new Swing(); await arsenal.load(scene, guns); await swing.load(arsenal); let wield = false, healT = 0;
+let sink = 1; /* how far the muzzle has sunk since the last shot */ const FP = 0.82; // first-person weapon scale
+const hand = new THREE.Group(), spare = new THREE.Group(); camera.add(hand); camera.add(swing.group); const view = new ViewModel(); arsenal.place(world);
+guns.forEach((g) => { hand.add(g.model); g.model.visible = g === gun; });
+// Muzzle flash: burning powder gas. A ragged star seen end-on, and two crossed plumes along the barrel, so it has depth
+// from every side. A new shape every shot, gone in about a twentieth of a second.
+const NOISE = 'float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); } float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }', flame = { k: { value: 0 }, s: { value: 0 }, side: { value: 0 }, age: { value: 0 } };
+const gasMat = (frag: string) => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: flame, vertexShader: 'varying vec2 u; void main(){ u=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: `varying vec2 u; uniform float k,s,side,age; ${NOISE} vec3 heat(float d){ return mix(mix(vec3(.9,.13,.012),vec3(3.6,1.15,.2),smoothstep(.05,.45,d)),vec3(7.,4.8,2.4),smoothstep(.5,1.,d)); } ${frag}` });
+const flashTex = new THREE.Group(), star = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.34), gasMat('void main(){ vec2 p=u*2.-1.; float r=length(p), a=atan(p.y,p.x); float arms=pow(abs(cos(a*(side>.5?1.5:2.5)+s)),6.); float reach=.16+.3*n(vec2(cos(a),sin(a))*3.+s)+arms*.5*(.5+.6*n(vec2(s,a*2.))); float d=1.-r/reach; d+=(n(p*8.+s)-.5)*.55; d=clamp(d,0.,1.); float e=smoothstep(1.,.7,r); vec3 c=heat(d)*smoothstep(0.,.25,d)+vec3(1.,.42,.12)*.12*exp(-r*r*5.); gl_FragColor=vec4(c*k*e*(1.-age*.5),1.); }')), plume = gasMat('void main(){ float x=u.x, y=abs(u.y*2.-1.); float w=mix(.1,.62,smoothstep(0.,.38,x))*mix(1.,.25,smoothstep(.45,1.,x)); w*=.65+.7*n(vec2(x*5.-age*2.,s)); float d=1.-y/max(w,.02); d+=(n(vec2(x*9.-age*5.,u.y*7.+s))-.5)*.9*smoothstep(.05,.4,x); d*=smoothstep(1.,.55,x+n(vec2(s,u.y*4.))*.3); d=clamp(d,0.,1.); float gap=1.-.6*exp(-pow((x-.17)*15.,2.)); gl_FragColor=vec4(heat(d*(1.-x*.45))*smoothstep(0.,.3,d)*k*gap*.62,1.); }');
+flashTex.add(star); const jets = new THREE.Group(); for (const a of [0.4, 0.4 + Math.PI / 2]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.24).rotateY(Math.PI / 2).translate(0, 0, -0.29).rotateZ(a), plume); jets.add(m); } flashTex.add(jets);
+scene.add(flashTex);
+const wardrobe = new Map<HeroId, Promise<Hands>>(); /** The chosen survivor's own hands on every weapon. */
+function handsOf(id: HeroId) { let h = wardrobe.get(id); if (!h) wardrobe.set(id, (h = loadHands(id))); return h.then((q) => { if (heroId !== id) return; for (const g of guns) dress(g.model, q); dress(swing.group, q); }); }
+const onLayer = (o: THREE.Object3D, l: number) => o.traverse((c) => c.layers.set(l));
+onLayer(flashTex, 1);
+
+let started = false; let heroId = (localStorage.getItem('kd.hero') ?? 'rescue') as HeroId; if (!HEROES[heroId]) heroId = 'rescue'; const pictures = gunPictures(renderer, guns);
+const stage = new Stage(scene, () => new Hero(scene, high, true)); await Promise.all(IDS.map((id) => stage.cast[id].use(id))); let hero = stage.cast[heroId]; const perk = () => HEROES[heroId]; await handsOf(heroId);
+
+view.on = (e) => sound.foley(e, e === 'cloth' ? 0.35 : 0.6); view.onMag = (all) => { const n = Math.min(gun.mag - gun.ammo, all ? 999 : 1, arsenal.spare(gun)); gun.ammo += n; arsenal.use(gun, n); };
+// Empty magazines fall, splash and sink.
+const litter: { o: THREE.Object3D; v: THREE.Vector3; w: number; t: number }[] = [];
+view.onDrop = (m) => { const o = m.clone(); m.updateWorldMatrix(true, false); m.matrixWorld.decompose(o.position, o.quaternion, o.scale); o.visible = true; scene.add(o); onLayer(o, 0); litter.push({ o, v: P.vel.clone().add(new THREE.Vector3(0, -0.6, 0)), w: 2 + Math.random() * 3, t: 6 }); };
+function stepLitter(dt: number) { for (let i = litter.length - 1; i >= 0; i--) { const l = litter[i]; l.t -= dt; if (l.t < 0) { scene.remove(l.o); litter.splice(i, 1); continue; } const at = l.o.position, floor = world.ground(at.x, at.z, at.y), wet = floor < WATER - 0.06, g = floor + 0.03; if (l.v.lengthSq() === 0) continue; const was = l.o.position.y; l.v.y -= (wet && was < WATER ? 1.5 : 9.8) * dt; l.o.position.addScaledVector(l.v, dt); l.o.rotateX(l.w * dt); if (wet && was >= WATER && l.o.position.y < WATER) { fx.splash(l.o.position, 4); sound.splash(l.o.position, 0.2); l.v.multiplyScalar(0.2); } if (l.o.position.y < g) { l.o.position.y = g; if (!wet) sound.foley('magout', 0.35); l.v.set(0, 0, 0); } } }
+
+// ---------- zombies ----------
+type State = 'rise' | 'chase' | 'attack' | 'swim' | 'dying' | 'shocked' | 'corpse' | 'wake' | 'wire' | 'lure' | 'stun' | 'trance';
+interface Z { kind: Kind; skin: Skin; x: number; z: number; y: number; yaw: number; state: State; clip: Clip; t: number; run: boolean; hp: number; core: number; limb: Record<'armR' | 'legL' | 'legR', number>; mask: number; speed: number; scale: number; tint: number; blood: number; glow: number; hit: boolean; age: number; groan: number; wake: number; flinch: number; fuse: number; gen: number; row: number; m: THREE.Matrix4; vis: boolean; far: number; rag: number; lost: number; pose: Pose; push: Push[]; pushAt: number; spin: number; high: number; gait: Clip; stand: Clip; dye: number[]; girth: number; /** same number on every screen */ id: number; /** who hurt it last */ by: number; /** where the leader says it is */ to?: Ghost; /** one of the big ones */ elite?: { name: string; max: number; t: number } }
+const zs: Z[] = [];
+let kills = 0, money = 0, combo = 0, comboT = 0, bestCombo = 0, pops = 0;
+const bodies = new Bodies(model), alive = new Set<object>(); bodies.ground = (x, z, y) => world.ground(x, z, y); bodies.push = (p) => world.collide(p, 0.07);
+bodies.onLand = (p, wet, v) => { sound.bodyfall(p, wet, v); if (wet) { fx.splash(p, 9); fx.ripple(p.x, p.z, 1.4); } else { const up = new THREE.Vector3(0, 1, 0); gore.fresh(pickOne(POOL), p, up, 1.1 + Math.random() * 0.9, Math.random() * 6.28, true); gore.fresh(pickOne(SPRAY), p, up, 1.1 + Math.random() * 0.8, Math.random() * 6.28); } };
+/** Speed a hit gives the body part it strikes, in m/s. */
+const SHOVE: Record<GunId, number> = { pistol: 3.2, smg: 2.4, rifle: 4.2, shotgun: 2.1, lmg: 5, launcher: 5, flamer: 0.5, arc: 6, minigun: 3.4, saw: 1.6 }; let force: number | null = null;
+const shoved = (z: Z, x: number, y: number, k: number, part: string) => { if (time - z.pushAt > 0.12) z.push.length = 0; z.pushAt = time; if (z.push.length < 6) z.push.push({ x, y, z: k, part }); };
+/** A body that was not dead: it gathers its legs, pushes itself up and stands. `lie` is the pose it was found in when no ragdoll holds it. */
+const RISING = 2.3;
+function waken(z: Z, yaw: number | null = null, lie: { row: number; m: THREE.Matrix4 } | null = null) {
+  if (!z.rag) { const row = bodies.drop(z, lie?.row ?? z.row, lie?.m ?? z.m, v2.set(0, 0, 0), []); if (row > 0) z.rag = row; }
+  z.yaw = yaw ?? (z.rag > 0 ? bodies.facing(z) : z.yaw); if (yaw === null && z.rag > 0 && bodies.centre(z, v1)) { z.x = v1.x; z.z = v1.z; v1.y = z.y; world.collide(v1, 0.3); z.x = v1.x; z.z = v1.z; z.y = world.ground(z.x, z.z, z.y + 0.3); }
+  eul.set(0, z.yaw, 0); z.m.compose(v1.set(z.x, z.y, z.z), quat.setFromEuler(eul), v2.set(z.scale * z.girth, z.scale, z.scale * z.girth)); z.state = 'wake'; z.clip = crawling(z) ? 'crawl' : 'i_zombie'; z.t = 0; z.age = 0; z.glow = 1.4; if (z.rag > 0) { bodies.raise(z, z.m, model.frame(z.clip, 0, true), RISING); z.row = z.rag; }
+}
+/** On its feet: the animation takes over from exactly the pose it stood up into. */
+function risen(z: Z) { if (z.rag > 0) bodies.rise(z, z.m, z.pose); z.rag = 0; }
+function collapse(z: Z) { if (z.rag) { bodies.limp(z, time - z.pushAt < 0.3 ? z.push : []); return; } const run = living(z) ? 0 : z.speed * 0.8, row = bodies.drop(z, z.row, z.m, v2.set(Math.sin(z.yaw) * run, 0, Math.cos(z.yaw) * run), time - z.pushAt < 0.3 ? z.push : []); if (row > 0) z.rag = row; }
+const living = (z: Z) => z.state === 'trance' || z.state === 'wire' || z.state === 'lure' || z.state === 'stun' || z.state === 'chase' || z.state === 'attack' || z.state === 'rise' || z.state === 'wake';
+const wetAt = (z: Z) => z.y < WATER && world.wet(z.x, z.z);
+
+/** What makes each type different: health, core health, speed range, clip, scale. */
+const TYPE: Record<Kind, { hp: number; core: number; v: [number, number]; clip: Clip; size: number; bite: number; pay: number }> = {
+  drowned: { hp: 100, core: 45, v: [0.75, 1.4], clip: 'walk', size: 1, bite: 12, pay: 50 }, runner: { hp: 70, core: 40, v: [3.2, 4], clip: 'run', size: 0.98, bite: 9, pay: 70 }, swimmer: { hp: 95, core: 55, v: [3, 3.5], clip: 'run', size: 0.99, bite: 16, pay: 110 },
+  climber: { hp: 80, core: 50, v: [3.1, 3.8], clip: 'crawl', size: 1, bite: 13, pay: 110 }, bloater: { hp: 330, core: 120, v: [0.75, 0.95], clip: 'walk', size: 1.1, bite: 20, pay: 160 }, mimic: { hp: 130, core: 55, v: [4.2, 4.6], clip: 'run', size: 0.95, bite: 18, pay: 180 }, hunter: { hp: 1100, core: 1e9, v: [2.1, 2.1], clip: 'walk', size: 1.42, bite: 36, pay: 2000 },
+};
+/** Each person keeps one way of walking: the old man shuffles, others limp, drag a leg or sway. */
+const pickOne = <T,>(l: T[]) => l[Math.floor(Math.random() * l.length)];
+const gaitFor = (s: Skin): Clip => s === 'grandpa' ? pickOne<Clip>(['w_old', 'w_old', 'w_limp']) : s === 'aunt' ? pickOne<Clip>(['w_zombie', 'w_dragR', 'w_old']) : s === 'student' ? pickOne<Clip>(['w_drunk', 'w_zombie', 'w_limpR']) : s === 'office' ? pickOne<Clip>(['w_zombie', 'w_dragL', 'w_drunk']) : s === 'runner' || s === 'swimmer' || s === 'mimic' ? pickOne<Clip>(['r_drunk', 'p_run', 'r_drunk']) : s === 'bloater' || s === 'tourist' ? 'w_drunk' : s === 'worker' ? pickOne<Clip>(['w_limp', 'w_dragL']) : s === 'athlete' ? pickOne<Clip>(['w_zombie', 'w_limpR']) : s === 'guard' ? pickOne<Clip>(['w_zombie', 'w_old']) : s === 'hunter' ? 'w_zombie' : pickOne<Clip>(['w_zombie', 'w_dragL', 'w_limp', 'w_dragR']);
+/** No two dressed alike: shirt colour, skin tone (and with it hair) are picked per zombie. */
+const CLOTH = [[0.55, 0.52, 0.46], [0.1, 0.13, 0.2], [0.32, 0.06, 0.06], [0.08, 0.2, 0.17], [0.42, 0.31, 0.12], [0.2, 0.2, 0.21], [0.12, 0.22, 0.38], [0.44, 0.2, 0.26], [0.3, 0.36, 0.3], [0.05, 0.05, 0.06], [0.5, 0.38, 0.28], [0.2, 0.1, 0.24]];
+function dyeFor(s: Skin): number[] { const c = pickOne(CLOTH), k = 0.75 + Math.random() * 0.5, own = Math.random() < 0.22 || !CROWD.includes(s), tone = s === 'athlete' ? 0.55 + Math.random() * 0.3 : 0.34 + Math.random() * 0.62; return [c[0] * k, c[1] * k, c[2] * k, own ? -tone : tone]; }
+function choose(near: boolean): Kind {
+  const r = Math.random(), few = (k: Kind, n: number) => model.has(k) && zs.filter((z) => z.kind === k && living(z)).length < n, late = mode === 'stress' || mission.stage >= 2;
+  if (mission.stage < 1 && mode !== 'stress') return r < 0.76 ? 'drowned' : r < 0.95 ? 'runner' : near ? 'drowned' : 'swimmer';
+  if (r < 0.05 && few('bloater', late ? 5 : 2)) return 'bloater'; if (r < 0.12 && few('climber', late ? 9 : 4)) return 'climber'; if (r < 0.145 && few('mimic', 2)) return 'mimic'; if (r < 0.2 && !near && few('swimmer', 6)) return 'swimmer'; return r < 0.43 ? 'runner' : 'drowned';
+}
+function spawn(near = false, kind: Kind = choose(near)) { if (net.guest) return null; const F = pickOne(foes().filter((q) => !q.dead)) ?? foes()[0]; world.space.use(F.field); const z = spawnNear(F, near, kind); world.space.use(0); return z; }
+let nextId = 1; const births: Z[] = [];
+function spawnNear(F: Foe, near: boolean, kind: Kind): Z | null {
+  const i = zs.findIndex((z) => z.state === 'corpse');
+  if (zs.length >= MAX - 4) { if (i < 0) return null; zs.splice(i, 1); }
+  const way = world.space.spot(near ? 6 : kind === 'hunter' ? 24 : 18, near ? 46 : 62, v1); let at: THREE.Vector3 | null = way && way.clone();
+  for (let k = 0; at && k < 14; k++) { // out of sight, or at least far off, and somewhere its kind belongs
+    const d = Math.hypot(at.x - F.pos.x, at.z - F.pos.z), wetHere = at.y < WATER, over = world.space.over(at.x, at.z, at.y); let ok = near || d > 34; if (!ok) { ray.origin.set(F.pos.x, F.pos.y + 1.5, F.pos.z); ray.direction.set(at.x - F.pos.x, at.y + 1.2 - F.pos.y - 1.5, at.z - F.pos.z).normalize(); ok = world.trace(ray, d) < d - 1 || (at.x - F.pos.x) * -Math.sin(F.yaw) + (at.z - F.pos.z) * -Math.cos(F.yaw) < 0; }
+    if (kind === 'swimmer' && !wetHere || kind === 'climber' && (over > at.y + 9 || over < at.y + 3)) ok = false; if (kind === 'hunter' && over < at.y + 3) ok = false; if (ok) break; const q = world.space.spot(near ? 6 : 18, near ? 46 : 62, v1); at = k > 11 && (kind === 'climber' || kind === 'swimmer') ? null : q && q.clone();
+  } if (!at) { if (kind === 'climber' || kind === 'swimmer') return spawnNear(F, near, 'drowned'); return null; }
+  const x = at.x, z = at.z, base = at.y, wet = base < WATER, t = TYPE[kind], swim = kind === 'swimmer' && wet, r01 = Math.random(), hang = kind === 'climber' ? world.space.over(x, z, base) - 0.42 : 0;
+  const folk = CROWD.filter((k) => model.has(k)), skin = kind === 'drowned' ? folk[Math.floor(Math.random() * folk.length)] : kind;
+  zs.push({ id: (nextId = nextId % 65000 + 1), by: 0, kind, skin, x, z, y: kind === 'climber' ? hang : base, yaw: Math.random() * 6, state: swim ? 'swim' : kind === 'climber' ? 'wire' : kind === 'mimic' || (!near && mode !== 'stress' && !mission.defending && mission.stage < 4 && (kind === 'drowned' || kind === 'runner') && frenzy <= 0 && Math.random() < 0.42) ? 'lure' : wet ? 'rise' : 'chase', clip: t.clip === 'crawl' ? t.clip : 'i_zombie', t: Math.random() * 3, run: t.v[0] > 2.5, hp: t.hp, core: t.core, limb: { armR: 60, legL: 65, legR: 65 }, mask: 0, speed: t.v[0] + r01 * (t.v[1] - t.v[0]), scale: t.size * (0.93 + Math.random() * 0.14), tint: 0.7 + Math.random() * 0.5, blood: 0.12 + Math.random() ** 2 * 0.6, glow: 1, hit: false, age: 0, groan: Math.random() * 5, wake: 0, flinch: 0, fuse: 0, gen: 0, row: 0, m: new THREE.Matrix4(), vis: false, far: 99, rag: -1 /* not placed yet */, lost: 0, pose: newPose(), push: [], pushAt: 0, spin: 0, high: (skin === 'aunt' || skin === 'student' || skin === 'shopper' || skin === 'mimic' || skin === 'swimmer' ? 1.24 : skin === 'bloater' ? 0.76 : skin === 'hunter' ? 0.6 : skin === 'grandpa' ? 0.92 : 0.98) * (0.93 + Math.random() * 0.14), gait: gaitFor(skin), dye: dyeFor(skin), girth: kind === 'drowned' ? 0.9 + Math.random() * 0.26 : 0.96 + Math.random() * 0.08, stand: Math.random() < 0.6 ? 'i_zombie' : 'i_drunk' }); const made = zs[zs.length - 1]; made.hp *= 1 + 0.07 * (crowd() - 1); if (net.live) births.push(made); if (frenzy > 0 && (kind === 'drowned' || kind === 'runner')) rage(made); return made;
+}
+
+// ---------- what the night throws in ----------
+let frenzy = 0, trance = 0, evT = 50 + Math.random() * 25; let lastEv = ''; const ally = new Ally(scene, world), drop_ = new Drop(scene, world, fx); let dropItem: { gone: boolean } | null = null;
+function rage(z: Z) { z.state = z.state === 'wire' ? 'wire' : 'chase'; z.run = true; z.speed = crawling(z) ? 2.9 : 4.3 + Math.random() * 1; z.clip = gaitOf(z); z.glow = 1.7; z.flinch = 0; }
+/** What a big one leaves behind. */
+function prize(z: Z) { const y = world.ground(z.x, z.z, z.y), l: Loot[] = ['medkit', 'ammo_special', pickOne<Loot>(['gun_lmg', 'gun_launcher', 'gun_flamer', 'gun_arc']), 'ammo_rifle', 'ammo_shell', 'ammo_pistol']; l.forEach((k, i) => { v1.set(z.x + Math.cos(i * 1.05) * 0.9, y, z.z + Math.sin(i * 1.05) * 0.9); world.collide(v1, 0.2); leave(k, v1.x, Math.max(y, WATER), v1.z); }); }
+type Ev = 'frenzy' | 'boss' | 'ally' | 'drop';
+function event(k: Ev): boolean {
+  if (k === 'frenzy') { const l = zs.filter((z) => living(z) && z.kind !== 'hunter' && !z.elite && z.state !== 'wire' && z.state !== 'rise'); if (l.length < 6) return false; trance = 4.6; for (const z of l) { z.state = 'trance'; z.t = Math.random() * 3; } sound.chorus(l.sort((a, b) => a.far - b.far).map((z) => new THREE.Vector3(z.x, z.y + 1.5, z.z)), false); tell('พวกมันหยุดนิ่ง... มีบางอย่างผิดปกติ', 3.4, 'hum'); darkT = Math.max(darkT, 30); return true; }
+  if (k === 'boss') { if (boss) return false; const kind = pickOne<Kind>((['hunter', 'bloater', 'mimic'] as Kind[]).filter((q) => model.has(q))); if (!kind) return false; const z = spawn(false, kind); if (!z || z.kind !== kind) return false; z.state = 'chase'; z.clip = gaitOf(z); if (kind !== 'hunter') { const big = kind === 'bloater'; z.elite = { name: big ? 'ยักษ์อืด' : 'แม่ฝูง', max: (big ? 4200 : 2800) * (1 + 0.45 * (crowd() - 1)), t: 5 }; z.hp = z.elite.max; z.scale = big ? 1.72 : 1.38; z.girth = big ? 1.08 : 1; z.speed = big ? 1.75 : 3.5; z.high = big ? 0.5 : 0.7; z.run = !big; } if (kind === 'hunter') z.hp = TYPE.hunter.hp * (1 + 0.45 * (crowd() - 1)); boss = z; tell(kind === 'hunter' ? 'ผู้ล่าเจอคุณแล้ว ใช้ไฟช็อตหยุดมัน' : `${z.elite!.name}โผล่มาแล้ว ยิงก้อนเรืองแสงบนตัวมัน`, 3.6, 'roar'); sound.roar(v1.set(z.x, z.y + 2, z.z)); return true; }
+  if (k === 'ally') { if (ally.on || net.live) return false; const id = pickOne(IDS.filter((q) => q !== heroId)); let at: THREE.Vector3 | null = null; for (let i = 0; i < 40 && !at; i++) { const q = world.space.spot(7, 18, v1); if (q && q.y > WATER && Math.abs(q.y - P.pos.y) < 1.5 && (q.x - P.pos.x) * -Math.sin(P.yaw) + (q.z - P.pos.z) * -Math.cos(P.yaw) < 1) at = q.clone(); } if (!at) return false; say(ally.come(id, stage.cast[id], guns[2], at, 85), 3.6); sound.chime(); return true; }
+  if (drop_.state !== 'none') return false; let at: THREE.Vector3 | null = null, sky = false; for (let i = 0; i < 80 && !sky; i++) { const q = world.space.spot(5, 26, v1); if (!q || q.y < WATER || !world.space.reachable(q.x, q.z, q.y)) continue; if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => Math.abs(world.space.surface(q.x + a, q.z + b, q.y + 0.1) - q.y) > 0.1)) continue; /* level floor only */ const open = world.space.over(q.x, q.z, q.y) > 1e8 && !(Math.abs(q.x) < 86 && q.z > -13 && q.z < 14 && q.y > 5) /* the station roof is not a floor, but it is there */; if (open || !at) { at = q.clone(); sky = open; } } if (!at) return false; const id = pickOne<GunId>(['minigun', 'saw', 'minigun', 'saw', 'launcher']); drop_.start(guns.find((g) => g.id === id)!, at.x, at.y, at.z, sky); sound.chopper(); if (net.live) net.send({ t: 'wdrop', gun: id, x: at.x, y: at.y, z: at.z, sky }); say(sky ? 'มีคนทิ้งอาวุธลงมา! ตามควันแดงไป' : 'เพดานถล่ม มีของหล่นลงมา!', 3.4); return true;
+}
+function stepEvents(dt: number) {
+  if (net.guest) { trance = zs.some((z) => z.state === 'trance') ? 1 : 0; } else if (trance > 0) { trance -= dt; if (Math.random() < dt * 9) shake = Math.max(shake, 0.12); if (trance <= 0) { const l = zs.filter((z) => z.state === 'trance'); sound.chorus(l.sort((a, b) => a.far - b.far).map((z) => new THREE.Vector3(z.x, z.y + 1.5, z.z)), true); for (const z of zs) if ((living(z) && z.kind !== 'hunter' && !z.elite && z.state !== 'wire') || z.state === 'trance') rage(z); frenzy = 22; shake = Math.max(shake, 0.6); tell('มันคลั่งแล้ว วิ่ง!', 2.4, 'scream'); } }
+  frenzy = Math.max(0, frenzy - dt);
+  if (drop_.step(dt, time)) { const p = drop_.at, y = Math.max(world.ground(p.x, p.z, p.y), WATER); dropItem = arsenal.drop(`gun_${drop_.kind}`, p.x, y, p.z, 0.6); for (const [i, k] of (['medkit', 'ammo_rifle', 'ammo_pistol', 'ammo_shell'] as Loot[]).entries()) { v1.set(p.x + Math.cos(i * 1.57) * 0.8, y, p.z + Math.sin(i * 1.57) * 0.8); world.collide(v1, 0.2); arsenal.drop(k, v1.x, y, v1.z); } sound.bodyfall(p, y <= WATER, 5); sound.clang(p); shake = Math.max(shake, 0.25); for (let i = 0; i < 12; i++) fx.particle(v1.copy(p).setY(y + 0.1), (Math.random() - 0.5) * 4, 0.5, (Math.random() - 0.5) * 4, 0.24, 0.23, 0.22, 0.4, 0.4, 1.2, 0, 1, 2.5, 2.5); }
+  if (drop_.state === 'down' && dropItem?.gone) { drop_.end(); dropItem = null; }
+  if (ally.on) { const l: (Z & Prey)[] = zs.filter((z) => living(z) && z.state !== 'lure' && z.state !== 'trance' && z.state !== 'wire'), line = ally.step(dt, P.pos, l, (a, b) => { ray.origin.set(a.x, a.y + 1.45, a.z); ray.direction.set(b.x - a.x, b.y + 1.1 - a.y - 1.45, b.z - a.z); const d = ray.direction.length(); ray.direction.divideScalar(d); return world.trace(ray, d) > d - 0.4; }, (from, to) => { const z = to as Z, at = model.joint(Math.random() < 0.25 ? 'head' : 'body', z.row, z.m, new THREE.Vector3(), z.skin), dir = at.clone().sub(from).normalize(); fx.muzzle(from, dir, 0.7); fx.sparks(from, 1); fx.tracer(from, [at.clone()]); sound.shotAt(from); if (Math.random() < 0.72) { force = 3; damage(z, Math.random() < 0.2 ? 'head' : 'body', 30, dir, at); force = null; if (!living(z)) ally.kills++; } }, camera.position.distanceTo(ally.pos) < 40 && v1.copy(ally.pos).sub(camera.position).dot(fwd) > 0); if (line) { say(line, 2.8); if (line.includes('ถอย') || line.includes('โชคดี') || line.includes('กล่องยา') || line.includes('ดูแลตัวเอง')) arsenal.drop('medkit', ally.pos.x, ally.pos.y, ally.pos.z); } }
+  if (mode === 'stress' || won || (P.dead && !net.live) || quiet || net.guest) return; if (!mission.defending && trance <= 0) evT -= dt; if (evT > 0) return;
+  const l = (['frenzy', 'drop', 'ally', 'boss', 'drop', 'frenzy'] as Ev[]).filter((e) => e !== lastEv && !(e === 'boss' && mission.stage < 1)); for (let i = 0; i < 4; i++) { const e = pickOne(l); if (event(e)) { lastEv = e; evT = (42 + Math.random() * 30) / (1 + 0.28 * (crowd() - 1)); if (e === 'boss' && crowd() > 4) { const b = boss; boss = null; event('boss'); boss = b; } return; } } evT = 6;
+}
+/** Which piece of music fits what is going on. */
+let heat3 = 0; function mood(dt: number) { let near = 0; for (const z of zs) if ((z.state === 'chase' || z.state === 'attack') && z.far < 24) near++; const hot = mission.defending || frenzy > 0 || trance > 0 || near >= 7 || (mode === 'stress'); heat3 = hot ? Math.max(heat3, 7) : heat3 - dt; sound.music(!running ? 'off' : boss && living(boss) && boss.far < 60 ? 'boss' : heat3 > 0 ? 'fight' : 'calm'); }
+const quiet = params.has('auto') && !params.has('events');
+
+function award(base: number, by = 0) { if (net.live && by && by !== net.me) { if (net.leads) net.send({ t: 'wpay', to: by, n: base }); return; } combo++; comboT = 3.2; bestCombo = Math.max(bestCombo, combo); kills++; money += Math.round(base * (1 + Math.min(combo, 50) * 0.05) * (perk().pay ?? 1)); }
+function kill(z: Z, base = TYPE[z.kind].pay) {
+  if (!living(z) || net.guest) return; if (z.kind === 'hunter') return wound(z); if (z.elite) { base = 1500; tell(`ล้ม${z.elite.name}ได้แล้ว!`, 3); sound.boom(v1.set(z.x, z.y + 1, z.z)); prize(z); if (boss === z) boss = null; z.elite = undefined; } const bit = coreBit(z.skin);
+  z.state = 'dying'; z.clip = 'shot'; z.t = 0.75; z.age = 0; z.hp = 0; z.glow = z.mask & bit ? 0 : 0.8;
+  if (Math.random() < 0.55) sound.cry(v1.set(z.x, 1.2, z.z), 'death', z.high); collapse(z); z.wake = !(z.mask & bit) && !(z.mask & 16) && z.kind !== 'bloater' && Math.random() < 0.28 ? 6 + Math.random() * 6 : 0; award(base, z.by); burning.delete(z); spoils(z); if (z.kind === 'bloater') gas(z);
+}
+// The hunter only goes down for good at the end; before that enough damage or a shock makes it kneel.
+let boss: Z | null = null;
+function wound(z: Z) {
+  if ((mission.stage >= 4 && z.gen > 0) || z.gen > 2) { prize(z); z.state = 'dying'; z.clip = 'shot'; z.t = 0.75; z.age = 0; z.hp = 0; z.wake = 0; collapse(z); boss = null; award(TYPE.hunter.pay, z.by); tell('ล้มผู้ล่าได้แล้ว!', 3); sound.boom(v1.set(z.x, 1, z.z)); return; }
+  z.gen++; z.state = 'stun'; z.clip = 'shock'; z.t = 0.4; z.age = 0; z.hp = TYPE.hunter.hp; award(300, z.by); tell(mission.stage >= 4 ? 'มันทรุดแล้ว ซ้ำอีก!' : 'ผู้ล่าหยุดชั่วคราว หนีก่อน', 2);
+}
+const clouds: { p: THREE.Vector3; t: number }[] = [];
+function gas(z: Z) { if (net.live && net.leads) net.send({ t: 'wgas', p: [z.x, z.y + 1, z.z], s: 6 }); const p = new THREE.Vector3(z.x, z.y + 1, z.z); clouds.push({ p, t: 6 }); fx.burstGas(p); sound.pop(p); blast(p, 2.8, 120, 3); }
+function stepGas(dt: number) {
+  for (let i = clouds.length - 1; i >= 0; i--) { const c = clouds[i]; if ((c.t -= dt) < 0) { clouds.splice(i, 1); continue; } if (Math.random() < dt * 26) fx.gasPuff(c.p); if (P.pos.distanceTo(c.p) < 3.1 && !P.dead) { gasT += dt; if (gasT > 0.5) { gasT = 0; hurt(6); } } }
+}
+let gasT = 0;
+const corePos = (z: Z) => model.joint('core', z.row, z.m, new THREE.Vector3(), z.skin);
+function pop(z: Z) {
+  if (net.guest) return; const bit = coreBit(z.skin); if (z.elite) { z.fuse = 0; if ((z.hp -= 260) <= 0) kill(z); return; } if (z.mask & bit || z.kind === 'hunter') return; const p = corePos(z); z.mask |= bit; z.fuse = 0; pops++; z.blood = 1;
+  { const a = Math.random() * 6.28; shoved(z, Math.cos(a) * 4, 3.5, Math.sin(a) * 4, 'core'); } if (living(z)) kill(z, TYPE[z.kind].pay * 2); z.wake = 0; z.glow = 0; fx.core(p); sound.pop(p); blast(p, 2.6, 140 * 0.85 ** z.gen, z.gen + 1);
+}
+// A chain weakens with every link and stops after four, or one barrel would clear the street.
+function blast(p: THREE.Vector3, r: number, dmg: number, gen: number) {
+  bodies.shove(p, r, r > 3.5 ? 11 : 5); if (r > 4) { const k = Math.max(0, 1 - P.pos.distanceTo(p) / 9); if (k > 0.25) { daze = Math.max(daze, k); sound.daze(k); } }
+  for (const z of zs) {
+    if (gen > 4 || !living(z) || z.fuse || net.guest) continue; const d = Math.hypot(z.x - p.x, z.z - p.z, z.y + 1 - p.y); if (d > r) continue;
+    z.hp -= dmg * (1 - (d / r) * 0.6); if (striker || gen <= 2) z.by = striker || net.me; z.blood = Math.min(1, z.blood + 0.6); z.flinch = 0.3; { const k = (r > 3.5 ? 13 : 6.5) * (1 - (d / r) * 0.65), l = Math.max(0.3, Math.hypot(z.x - p.x, z.z - p.z)); shoved(z, ((z.x - p.x) / l) * k, k * 0.62, ((z.z - p.z) / l) * k, 'body'); bodies.strike(z.pose, (z.x - p.x) / l, (z.z - p.z) / l, z.yaw, 'body', 2.4); }
+    if (z.hp <= 0) { if (z.mask & coreBit(z.skin) || gen > 3 || z.kind === 'hunter' || z.elite) kill(z); else { z.fuse = 0.07 + Math.random() * 0.13; z.gen = gen; } }
+  }
+  for (const b of world.barrels) if (b.alive && b.pos.distanceTo(p) < r * 0.7) setTimeout(() => explode(b), 140);
+  const pd = P.pos.distanceTo(p); if (r > 4 && pd < r) hurt(45 * (1 - pd / r)); shake = Math.max(shake, Math.max(0, (r / 3) * (1 - pd / 16)) * 0.5);
+}
+function explode(b: Barrel, told = false) {
+  if (!b.alive) return; if (net.live && !told) net.send({ t: 'barrel', i: world.barrels.indexOf(b) }); b.alive = false; b.mesh.visible = false; b.box.on = false; fx.fire(b.pos); sound.boom(b.pos); blast(b.pos, 5, 260, 2);
+}
+function damage(z: Z, part: Part, n: number, dir: THREE.Vector3, at: THREE.Vector3) {
+  z.blood = Math.min(1, z.blood + (z.kind === 'hunter' ? 0.01 : 0.12)); if (z.kind !== 'hunter') z.flinch = z.kind === 'bloater' ? 0.05 : 0.22; fx.blood(at, dir, 5); sound.hit(at, part === 'head'); const push = force ?? SHOVE[gun.id]; shoved(z, dir.x * push, dir.y * push + 0.5, dir.z * push, part); bodies.strike(z.pose, dir.x, dir.z, z.yaw, part, push * (z.kind === 'hunter' ? 0.12 : z.kind === 'bloater' ? 0.3 : 0.62));
+  if (Math.random() < 0.5) { ray.origin.copy(at); ray.direction.copy(dir); const d = world.trace(ray, 3.4); if (d < 3.3 && world.hitKind !== 'water') { const n = world.hitNormal, floor = n.y > 0.6; gore.fresh(floor ? JET : pickOne(WALL), ray.at(d, v2), n, 0.6 + Math.random() * 0.9, floor ? Math.atan2(-dir.z, dir.x) : 0); } } if (living(z) && Math.random() < 0.12) sound.cry(at, 'pain', z.high); if (net.guest) { hitsOut.push([z.id, part, Math.round(n * 10) / 10, +dir.x.toFixed(2), +dir.y.toFixed(2), +dir.z.toFixed(2), push]); return; } z.by = striker || net.me; if (z.state === 'lure') startle(z); if (z.state === 'wire') drop(z);
+  if (z.kind === 'hunter') { z.hp -= n * (part === 'core' ? 1.6 : part === 'head' ? 0.7 : 0.3); if (z.hp <= 0 && z.state !== 'stun') kill(z); else if (z.state === 'stun' && mission.stage >= 4 && part === 'core') { z.hp -= n * 2; if (z.hp <= 0) kill(z); } return; }
+  if (z.elite) { z.flinch = 0.02; z.hp -= n * (part === 'core' ? 1.7 : part === 'head' ? 1.3 : 0.6); if (z.hp <= 0) kill(z); return; }
+  if (part === 'core') { z.core -= n; if (z.core <= 0) return pop(z); z.hp -= n * 0.4; }
+  else if (part === 'head') { z.hp -= n * 2.7; if (z.hp <= 0 && living(z)) { if (Math.random() < 0.55) { z.mask |= LIMB.head; fx.blood(at, dir, 14); } return kill(z, TYPE[z.kind].pay * 1.5); } }
+  else if (part === 'armR' || part === 'legL' || part === 'legR') {
+    z.hp -= n * 0.6; z.limb[part] -= n;
+    if (z.limb[part] <= 0 && !(z.mask & LIMB[part])) { z.mask |= LIMB[part]; fx.blood(at, dir, 12); if (part !== 'armR') { z.speed = z.kind === 'climber' ? 2 : 0.85; z.run = false; if (z.state === 'chase') z.clip = 'crawl'; } }
+  } else z.hp -= n;
+  if (z.hp <= 0) kill(z);
+}
+const crawling = (z: Z) => z.kind === 'climber' || (z.mask & (LIMB.legL | LIMB.legR)) !== 0;
+const gaitOf = (z: Z): Clip => (crawling(z) ? 'crawl' : z.speed > 2.6 && z.gait[0] === 'w' ? 'r_drunk' : z.gait);
+/** Playback rate that keeps the feet planted: ground speed over the actor's own speed. */
+const pace = (z: Z, v: number) => { const m = model.moves[z.clip]; return m && m.speed ? Math.min(2.5, Math.max(0.55, v / (m.speed * z.scale))) : 1; };
+function startle(z: Z) { z.state = 'chase'; z.clip = gaitOf(z); z.speed = 4.5; z.glow = 1.6; sound.scream(v1.set(z.x, 1.5, z.z)); }
+function drop(z: Z) { z.state = 'chase'; z.clip = 'crawl'; z.age = 0; z.glow = 1.3; sound.groan(v1.set(z.x, z.y, z.z), true); }
+
+const eul = new THREE.Euler(0, 0, 0, 'YXZ'), quat = new THREE.Quaternion(), v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+/** Everyone the dead can smell: you, and in a shared match the others. */
+interface Foe { id: number; field: number; pos: THREE.Vector3; yaw: number; dead: boolean }
+const mates = new Map<number, Mate>(), self: Foe = { id: 0, field: 0, pos: P.pos, get yaw() { return P.yaw; }, get dead() { return P.dead > 0; } }; let foeList: Foe[] = [self], foeAt = -1;
+function foes(): Foe[] { if (foeAt === time && foeList.length === mates.size + 1) return foeList; foeAt = time; self.id = net.me; let k = 1; foeList = [self]; for (const m of mates.values()) if (!m.away && m.heard) foeList.push({ id: m.id, field: k++, pos: m.pos, yaw: m.yaw, dead: m.dead }); else k++; return foeList; }
+function foeFor(z: Z) { const l = foes(); if (l.length < 2) return l[0]; let b = l[0], d = 1e9; for (const f of l) { const q = Math.hypot(f.pos.x - z.x, (f.pos.y - z.y) * 2.5, f.pos.z - z.z) + (f.dead ? 60 : 0); if (q < d) { d = q; b = f; } } return b; }
+function bite(T: Foe, n: number, ux: number, uz: number, throws: boolean) { if (T !== self && T.id !== net.me) { net.send({ t: 'wbite', to: T.id, n, ux, uz, throws }); return; } P.hits.unshift({ a: Math.atan2(-ux, uz), t: time }); P.hits.length = Math.min(3, P.hits.length); hurt(n); if (throws) { P.vel.x += ux * 16; P.vel.z += uz * 16; } }
+/** How many are playing: the more there are, the harder the night. */
+const crowd = () => (net.live ? Math.max(1, net.room!.seats.filter((q) => !q.away).length) : 1);
+/** Say it to everyone in the match. */
+function tell(t: string, s = 2.5, snd = '') { say(t, s); if (net.live && net.leads) net.send({ t: 'wtell', text: t, s, snd }); }
+/** Leave something on the ground, on every screen. Each survivor picks up their own. */
+function leave(k: Loot, x: number, y: number, z: number) { if (net.live && net.leads) net.send({ t: 'wloot', k, x, y, z }); return arsenal.drop(k, x, y, z); }
+let striker = 0; const hitsOut: unknown[][] = [], burnOut: number[] = [];
+function stepZombie(z: Z, i: number, dt: number) {
+  if (z.rag < 0) z.rag = 0; z.age += dt; z.flinch = Math.max(0, z.flinch - dt);
+  if (z.fuse && (z.fuse -= dt) <= 0) { z.fuse = 0; pop(z); }
+  if (z.rag) { // physics owns the body until it gets up or sinks
+    z.row = z.rag; if (z.state === 'dying' && z.age > 1.6) { z.state = 'corpse'; z.age = 0; } if (z.state === 'corpse' && z.age > 14) z.m.elements[13] -= dt * 0.3;
+    if (z.state === 'corpse' && z.wake && z.age > z.wake) { waken(z); z.hp = TYPE[z.kind].hp * 0.7; sound.groan(v1.set(z.x, 0.5, z.z), true, z.high); return; }
+    if (z.state === 'wake') { z.glow = 1.4; if (z.age < RISING) return; risen(z); } else return;
+  }
+  const T = foeFor(z); world.space.use(T.field); const yaw0 = z.yaw, dx = T.pos.x - z.x, dz = T.pos.z - z.z, dist = Math.hypot(dx, dz) || 1e-3, wet = wetAt(z), ground = world.ground(z.x, z.z, z.y), dy = Math.abs(T.pos.y - z.y), level = dy < 1.3;
+  let move = 0, targetY = ground;
+  switch (z.state) {
+    case 'rise': z.t += dt * 0.6; targetY = ground; if (z.age > 0.9) z.state = 'chase'; if (z.age < dt * 1.5) { z.y = -1.8; fx.splash(v1.set(z.x, WATER, z.z), 3); } break;
+    case 'swim': {
+      targetY = z.y = -2.1; move = 2.3; if (Math.random() < dt * 5) fx.ripple(z.x, z.z, 0.65);
+      if (!world.wet(z.x + (dx / dist) * 0.8, z.z + (dz / dist) * 0.8) || (dist < 2.4 && level && !T.dead)) { z.state = 'rise'; z.age = 0.55; z.y = -1.1; z.run = true; z.speed = 3.2; fx.splash(v1.set(z.x, WATER, z.z), 22); sound.splash(v1, 0.8); sound.groan(v1, true); } break;
+    }
+    case 'wire': { // creeping along the cables above
+      const roof = world.space.over(z.x, z.z, T.pos.y); move = 2.6; targetY = roof < 1e8 ? roof - 0.42 : z.y; z.t += dt * 1.3; if ((z.groan -= dt) < 0) { z.groan = 2 + Math.random() * 3; if (dist < 18) { sound.scuttle(v1.set(z.x, z.y, z.z)); fx.sparks(v1, 4); } }
+      if (roof > 1e8 || targetY > z.y + 1.5 || targetY < z.y - 1.5 || (dist < 3.6 && z.y > T.pos.y + 1 && !T.dead)) drop(z); break;
+    }
+    case 'lure': { // stands still and calls like a person
+      z.t += dt; z.clip = z.stand; const calls = z.kind === 'mimic'; if ((z.groan -= dt) < 0) { z.groan = 5 + Math.random() * 3; if (dist < 34 && calls) sound.plea(v1.set(z.x, 1.5, z.z)); }
+      // the rest just stand in the rain with their heads down, until you come near, put the torch in their face, or fire
+      const lit = !calls && dist < 13 && (-dx / dist) * -Math.sin(T.yaw) + (-dz / dist) * -Math.cos(T.yaw) > 0.985; if (lit) z.age += dt * 2; if (dist < (calls ? 5 : 6.5) && level && !T.dead || (lit && z.age > 5 && level)) startle(z); break;
+    }
+    case 'trance': { z.clip = crawling(z) ? 'crawl' : z.stand; z.t += dt * (0.25 + Math.random() * 0.5); z.glow = 1.2 + Math.random() * 1.6; z.yaw += wrap(Math.atan2(dx, dz) - z.yaw) * dt * 1.5 + (Math.random() - 0.5) * 0.12; break; }
+    case 'stun': z.t += dt * (z.t < 2 ? 1 : -0.4) * 0.8; z.t = Math.min(z.t, 2.4); z.glow = 1 + Math.random() * 1.2; if (z.age > (mission.stage >= 4 ? 5 : 8)) { z.state = 'chase'; z.clip = gaitOf(z); z.glow = 1; } break;
+    case 'chase': {
+      const slow = z.flinch > 0 ? 0.25 : 1; move = z.speed * (wet ? 0.78 : 1) * slow; z.clip = gaitOf(z); z.t += dt * (z.clip === 'run' ? z.speed * 0.235 : z.clip === 'crawl' ? z.speed * 0.42 : pace(z, z.speed * (wet ? 0.78 : 1))) * slow;
+      if (z.kind === 'hunter' && (z.wake -= dt) < 0) { z.wake = 0.72; sound.thud(v1.set(z.x, 0.5, z.z)); shake = Math.max(shake, 0.4 * Math.max(0, 1 - dist / 14)); if (wet) fx.splash(v1.setY(WATER), 8); }
+      if ((z.groan -= dt) < 0) { z.groan = 3 + Math.random() * 8; if (dist < 16) sound.groan(v1.set(z.x, 1, z.z), z.run, z.high); }
+      if (z.elite && (z.elite.t -= dt) < 0) { z.elite.t = z.kind === 'mimic' ? 9 : 6; if (dist < 26) { sound.roar(v1.set(z.x, z.y + 1.5, z.z)); shake = Math.max(shake, 0.35); if (z.kind === 'mimic') { for (let q = 0; q < 4; q++) { const n = spawn(true, 'runner'); if (n) { n.state = 'chase'; n.speed = 4.6; } } tell('แม่ฝูงเรียกลูกมันมา', 1.6); } else { const p = new THREE.Vector3(T.pos.x + (Math.random() - 0.5) * 2, T.pos.y + 1, T.pos.z + (Math.random() - 0.5) * 2); clouds.push({ p, t: 4.5 }); fx.burstGas(p); sound.pop(p); if (net.live) net.send({ t: 'wgas', p: p.toArray(), s: 4.5 }); } } }
+      if (z.elite && z.kind === 'bloater' && (z.wake -= dt) < 0) { z.wake = 0.6; sound.thud(v1.set(z.x, z.y, z.z)); shake = Math.max(shake, 0.25 * Math.max(0, 1 - dist / 12)); }
+      if (wet && Math.random() < dt * (z.run ? 4 : 1.2)) { fx.ripple(z.x, z.z, z.run ? 0.9 : 0.6); }
+      if (dist < (z.kind === 'hunter' || z.elite ? 1.9 : 1.25) && !T.dead && level) { z.state = 'attack'; if (!crawling(z)) z.clip = 'claw'; z.t = 0.05; z.hit = false; sound.groan(v1.set(z.x, 1, z.z), true, z.high); } break;
+    }
+    case 'attack': z.t += dt * (z.kind === 'hunter' ? 0.8 : 1.15); if (!z.hit && z.t > 0.62) { z.hit = true; if (dist < (z.kind === 'hunter' || z.elite ? 2.5 : 1.65) && level) { bite(T, TYPE[z.kind].bite * (z.elite ? 1.6 : 1) * (z.mask & 2 ? 0.55 : 1), dx / dist, dz / dist, z.kind === 'hunter'); } } if (z.t > 1.2) { z.state = 'chase'; z.t = Math.random(); } break;
+    case 'dying': z.t += dt * 1.45; if (z.t > 3.3) { z.state = 'corpse'; z.age = 0; } break;
+    case 'shocked': z.t += dt * 1.5; z.glow = 1.6 + Math.random() * 2; if (z.t > 6.1) { z.state = 'corpse'; z.glow = 0.5; z.age = 0; } break;
+    case 'corpse': if (z.wake && z.age > z.wake) { waken(z); z.hp = TYPE[z.kind].hp * 0.7; sound.groan(v1.set(z.x, 0.5, z.z), true, z.high); } break;
+    case 'wake': z.t += dt; z.glow = 1.4; if (z.age >= RISING) { z.state = 'chase'; z.run = true; z.speed = Math.max(z.speed * 1.5, 2.2); z.wake = 0; z.core = 45; } break;
+  }
+  if (z.state === 'dying' || z.state === 'corpse' || z.state === 'shocked') { targetY = wet ? 0.2 * Math.min(1, z.t / 3) : ground; if (z.state === 'corpse' && z.age > 14) targetY = -0.8; }
+  if (z.state === 'lure') z.yaw += wrap(Math.atan2(dx, dz) + Math.PI - z.yaw) * dt * 2;
+  if (move || z.state === 'attack' || z.state === 'rise') {
+    // Close and on the same floor: straight at the player. Otherwise follow the way round, up or down.
+    let gx = dx / dist, gz = dz / dist; if (z.state !== 'wire' && z.state !== 'swim' && !(level && dist < 3)) { world.space.toward(z.x, z.y, z.z, v2); if (v2.y >= 0) { const ex = v2.x - z.x, ez = v2.z - z.z, l = Math.hypot(ex, ez); if (l > 0.05) { gx = ex / l; gz = ez / l; } } else if (!level || dist > 12) { move = 0; z.clip = crawling(z) ? 'crawl' : z.stand; z.lost += dt; if (z.lost > 7 && dist > 16) { zs.splice(i, 1); return; } } } else z.lost = 0;
+    const want = Math.atan2(gx, gz), da = wrap(want - z.yaw); z.yaw += Math.min(Math.max(da, -6 * dt), 6 * dt);
+    let mx = gx * move, mz = gz * move; if (dist < 0.85 && level && move) { mx = -mx * 0.3; mz = -mz * 0.3; }
+    for (let j = 0; j < zs.length; j++) {
+      if (j === i) continue; const o = zs[j]; if (!living(o) || Math.abs(o.y - z.y) > 1.2) continue; const ox = z.x - o.x, oz = z.z - o.z, d2 = ox * ox + oz * oz;
+      if (d2 < 0.55 && d2 > 1e-6) { const d = Math.sqrt(d2), k = ((0.74 - d) / d) * 7; mx += ox * k; mz += oz * k; }
+    }
+    if (T.dead) { mx *= 0.25; mz *= 0.25; }
+    else if (level && z.state !== 'swim' && z.state !== 'wire') { const gap = z.kind === 'hunter' || z.elite ? 1.3 : z.kind === 'bloater' ? 0.95 : 0.8; if (dist < gap) { z.x = T.pos.x - (dx / dist) * gap; z.z = T.pos.z - (dz / dist) * gap; } }
+    if (z.state === 'wire') { z.x += gx * move * dt; z.z += gz * move * dt; mx = mz = 0; }
+    const ax = z.x, az = z.z; v1.set(z.x + mx * dt, z.y, z.z + mz * dt); if (z.state !== 'wire' && z.state !== 'swim') { world.collide(v1, z.kind === 'hunter' ? 0.45 : 0.28); z.x = v1.x; z.z = v1.z; }
+    if (z.state === 'swim') { z.x = v1.x; z.z = v1.z; }
+    // Blocked head-on: slide around the obstacle.
+    if (move && z.state !== 'wire' && z.state !== 'swim' && Math.hypot(z.x - ax, z.z - az) < move * dt * 0.35 && dist > 1.5) { const s = (Math.sin(time * 0.7 + i) > 0 ? 1 : -1) * move * dt * 0.9; v1.set(z.x - gz * s, z.y, z.z + gx * s); world.collide(v1, 0.28); z.x = v1.x; z.z = v1.z; }
+  }
+  z.y += (targetY - z.y) * Math.min(1, dt * (z.state === 'rise' ? 3.6 : z.kind === 'climber' ? 5 : 9));
+  // On the wire the climber hangs upside down.
+  eul.set(0, z.yaw, z.state === 'wire' ? Math.PI : 0); quat.setFromEuler(eul); v1.set(z.x, z.y + (z.state === 'wire' ? 0.55 : crawling(z) && wet && living(z) ? 0.16 : 0), z.z);
+  z.spin = dt > 0.002 ? wrap(z.yaw - yaw0) / dt : z.spin; z.m.compose(v1, quat, v2.set(z.scale * z.girth, z.scale, z.scale * z.girth)); z.row = model.frame(z.clip, z.t, model.loops(z.clip));
+}
+
+// ---------- combat ----------
+const ray = new THREE.Raycaster().ray, aimDir = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3(), mz = new THREE.Vector3();
+let drift = 0; let shake = 0, hitT = 0, hitHot = false, flashAge = 9, brassLater: { t: number; go: () => void } | null = null;
+function cast(origin: THREE.Vector3, dir: THREE.Vector3) {
+  ray.origin.copy(origin); ray.direction.copy(dir); let best = world.trace(ray, 120), zed: Z | null = null, part: Part = 'body', barrel: Barrel | null = null; const at = new THREE.Vector3();
+  for (const b of world.barrels) {
+    if (!b.alive) continue; v1.copy(b.pos); const t = v1.sub(origin).dot(dir); if (t < 0 || t > best + 0.5) continue; ray.at(t, v1);
+    if (Math.hypot(v1.x - b.pos.x, v1.z - b.pos.z) < 0.34 && Math.abs(v1.y - b.pos.y) < 0.5) { best = t; barrel = b; }
+  }
+  for (const z of zs) {
+    if (!living(z)) continue; const t = (z.x - origin.x) * dir.x + (z.y + 0.9 - origin.y) * dir.y + (z.z - origin.z) * dir.z; if (t < -1 || t > best + 1.3) continue;
+    v1.copy(origin).addScaledVector(dir, Math.max(t, 0)); if (Math.abs(v1.x - z.x) > 1.4 || Math.abs(v1.z - z.z) > 1.4 || Math.abs(v1.y - z.y - 0.9) > 1.9) continue;
+    const h = model.raycast(ray, best, z.m, z.row, z.mask, z.skin); if (h && !(h.point.y < WATER && world.wet(h.point.x, h.point.z))) { best = h.dist; zed = z; part = h.part; barrel = null; at.copy(h.point); }
+  }
+  if (!zed) ray.at(best, at);
+  return { dist: best, z: zed, part, barrel, at };
+}
+/** Listen to the street: how far the walls are on each side decides the echo of this shot. */
+function probe() {
+  const w: { d: number; pan: number }[] = []; let near = 0; for (const [a, pan] of [[0, 0], [Math.PI / 2, -0.85], [Math.PI, 0], [-Math.PI / 2, 0.85]] as const) { ray.origin.set(P.pos.x, P.pos.y + 1.6, P.pos.z); ray.direction.set(-Math.sin(P.yaw + a), 0.02, -Math.cos(P.yaw + a)); const d = world.trace(ray, 60); if (d < 5) near++; if (d < 59) w.push({ d, pan }); } sound.walls(w, near >= 3 ? 0.15 : world.space.over(P.pos.x, P.pos.z, P.pos.y) < P.pos.y + 7 ? 0.5 : 1);
+}
+/** A shot carries: those standing near enough turn and run. */
+let rouseT = 0; function rouse(r: number, at = P.pos) { if (net.guest) { if (time - rouseT > 0.4) { rouseT = time; net.send({ t: 'rouse', r }); } return; } for (const z of zs) if (z.state === 'lure' && z.kind !== 'mimic' && Math.hypot(z.x - at.x, z.z - at.z) < r && Math.abs(z.y - at.y) < 4 && Math.random() < 0.6) startle(z); }
+/** Nothing left for this one: take the next gun that still has rounds, or the blade. */
+function runDry() { if (ONCE.includes(gun.id)) { gun.owned = false; sound.motor(null, 0); } const i = guns.findIndex((g) => g.owned && g !== gun && (g.ammo > 0 || arsenal.spare(g) > 0)); if (i >= 0) { say(`${gun.label} กระสุนหมด`, 1.4); swap(i); } else { say('กระสุนหมดทุกกระบอก ใช้อาวุธประชิด', 2.2); arm(true); } }
+let spool = 0; const burning = new Map<Z, number>();
+/** Fire clings: whoever it touches burns for a while. */
+function ignite(z: Z, t: number) { if (!living(z)) return; if (net.guest) { if (!burnOut.includes(z.id)) burnOut.push(z.id); return; } z.by = striker || net.me; if (!burning.has(z)) { if (Math.random() < 0.6) sound.cry(v1.set(z.x, 1.4, z.z), 'rage', z.high); if (z.state === 'lure') startle(z); if (z.state === 'wire') drop(z); } burning.set(z, Math.max(burning.get(z) ?? 0, t)); }
+function stepBurning(dt: number) { for (const [z, t] of burning) { if (t <= 0 || !zs.includes(z) || !living(z) || (wetAt(z) && t < 0.6)) { burning.delete(z); continue; } burning.set(z, t - dt); z.hp -= dt * (z.kind === 'hunter' ? 26 : 42); z.tint = Math.max(0.16, z.tint - dt * 0.12); if (Math.random() < dt * 26) fx.flame(v1.set(z.x + (Math.random() - 0.5) * 0.4, z.y + 0.4 + Math.random() * 1.1, z.z + (Math.random() - 0.5) * 0.4), 0.55); if (z.hp <= 0) { burning.delete(z); kill(z); } } }
+function spray(from: THREE.Vector3, dir: THREE.Vector3) {
+  fx.jet(mz, dir); for (const z of zs) { if (!living(z)) continue; v1.set(z.x - from.x, z.y + 1 - from.y, z.z - from.z); const d = v1.length(); if (d > gun.range || v1.dot(dir) < d * (d < 2 ? 0.7 : 0.93)) continue; ray.origin.copy(from); ray.direction.copy(v1).divideScalar(d); if (world.trace(ray, d) < d - 0.4) continue; ignite(z, 4); z.flinch = 0.12; if (net.guest) continue; z.hp -= gun.damage; if (z.hp <= 0) { burning.delete(z); kill(z); } }
+  for (const b of world.barrels) if (b.alive && v1.copy(b.pos).sub(from).length() < gun.range && v1.normalize().dot(dir) > 0.95) explode(b);
+}
+/** The chain bites whatever is within reach in front, again and again. */
+function rip() {
+  let n = 0; const fx0 = -Math.sin(P.yaw), fz0 = -Math.cos(P.yaw); for (const z of [...zs]) { if (!living(z) || Math.abs(z.y - P.pos.y) > 1.5 || n > 3) continue; const dx = z.x - P.pos.x, dz = z.z - P.pos.z, d = Math.hypot(dx, dz) || 1; if (d > gun.range || (d > 0.7 && (dx * fx0 + dz * fz0) / d < 0.76)) continue; n++; const part: Part = pickOne<Part>(['body', 'body', 'armR', 'head', 'legL']), at = model.joint(part === 'head' ? 'head' : 'body', z.row, z.m, new THREE.Vector3(), z.skin), dir = new THREE.Vector3(dx / d, 0.12, dz / d); damage(z, part, gun.damage, dir, at); if (living(z)) z.flinch = 0.5; fx.blood(at, dir.multiplyScalar(-0.6).setY(0.9), 13); if (Math.random() < 0.35) sound.thwack(at, true); }
+  if (n) { hitT = 1; shake = Math.max(shake, 0.22); view.rumble(0.9); return; } ray.origin.set(P.pos.x, P.pos.y + 1.35, P.pos.z); ray.direction.set(fx0, 0, fz0); const d = world.trace(ray, 1.5); if (d < 1.45 && world.hitKind !== 'water') { fx.sparks(ray.at(d, v1), 6); shake = Math.max(shake, 0.2); }
+}
+/** Lightning takes the one you aim at, then jumps to its neighbours. */
+function bolt(start: THREE.Vector3, dir: THREE.Vector3) {
+  const h = cast(start, dir), pts = [mz.clone(), h.at.clone()]; if (h.barrel) explode(h.barrel); let from = h.at.clone(), power = gun.damage; const done = new Set<Z>(); let z = h.z; if (!z && h.dist < gun.range) z = zs.filter((q) => living(q) && Math.hypot(q.x - from.x, q.y + 1 - from.y, q.z - from.z) < 1.6)[0] ?? null;
+  for (let i = 0; z && i < 7; i++) { done.add(z); const at = new THREE.Vector3(z.x, z.y + 1.15, z.z); if (i) pts.push(at); z.glow = 3; bodies.strike(z.pose, dir.x, dir.z, z.yaw, 'body', 2.6); damage(z, 'body', power, dir, at); if (living(z)) z.flinch = 0.9; power *= 0.82; from = at; let b: Z | null = null, d = 4.6; for (const q of zs) { if (done.has(q) || !living(q)) continue; const e = Math.hypot(q.x - from.x, q.y - from.y + 1.1, q.z - from.z); if (e < d) { d = e; b = q; } } z = b; }
+  fx.zap(pts); if (done.size) { hitT = 1; sound.ding(true); } else if (h.dist < 119) fx.impact(h.at, world.hitNormal.clone(), 'metal');
+}
+
+// ---------- blades, grenades and medicine ----------
+/** Put the gun away and hold the melee weapon, or the other way round. */
+function arm(on: boolean) { if (wield === on) return; wield = on; if (reloading > 0) { reloading = 0; view.stop(); } cool = 0.25; sound.foley('cloth', 0.6); }
+function strike() {
+  if (swing.busy || P.dead || healT > 0) return; if (net.live) net.send({ t: 'slash' }); const m = MELEE[arsenal.melee]; if (reloading > 0) { reloading = 0; view.stop(); } const tired = P.stamina < m.cost; P.stamina = Math.max(0, P.stamina - m.cost); swing.start(m.id, m.time * (tired ? 1.45 : 1)); cool = Math.max(cool, m.time * 0.9); sound.whoosh(m.time > 0.6 ? 1 : m.time > 0.5 ? 0.5 : 0); P.running = false; if (P.speed < 5 && !P.air) { P.vel.x += -Math.sin(P.yaw) * 1.4; P.vel.z += -Math.cos(P.yaw) * 1.4; }
+}
+function land() {
+  const m = MELEE[arsenal.melee], from = v2.set(P.pos.x, P.pos.y + 1.5, P.pos.z).clone(), fx0 = -Math.sin(P.yaw), fz0 = -Math.cos(P.yaw), side = new THREE.Vector3(-fz0, 0, fx0), l: { z: Z; d: number }[] = []; shake = Math.max(shake, 0.16);
+  for (const z of zs) { if (!living(z) || Math.abs(z.y - P.pos.y) > 1.5) continue; const dx = z.x - P.pos.x, dz = z.z - P.pos.z, d = Math.hypot(dx, dz); if (d > m.reach + 0.25 || (d > 0.6 && (dx * fx0 + dz * fz0) / d < Math.cos(m.arc / 2 + 0.12))) continue; ray.origin.copy(from); ray.direction.set(dx / d, 0, dz / d); if (world.trace(ray, d) < d - 0.25) continue; l.push({ z, d }); }
+  l.sort((a, b) => a.d - b.d); let n = 0; const before = kills;
+  for (const { z, d } of l.slice(0, m.cleave)) {
+    const unaware = z.state === 'lure', low = crawling(z), q = Math.random(), part: Part = low ? 'head' : unaware || q < 0.34 ? 'head' : q < 0.5 ? 'armR' : 'body', at = model.joint(part === 'head' ? 'head' : 'body', z.row, z.m, new THREE.Vector3(), z.skin), dir = new THREE.Vector3((z.x - P.pos.x) / d, 0.05, (z.z - P.pos.z) / d).addScaledVector(side, (n % 2 ? 1 : -1) * 0.35).normalize(); force = m.shove; const dmg = m.damage * (unaware ? 3 : 1) * (n ? 0.75 : 1); if (m.blade && part === 'armR') z.limb.armR -= dmg; damage(z, part, dmg, dir, at); force = null; if (living(z) && z.kind !== 'hunter' && z.kind !== 'bloater') z.flinch = m.blade ? 0.35 : 0.7; fx.blood(at, dir, m.blade ? 16 : 8); sound.thwack(at, m.blade); n++;
+  }
+  if (n) { hitT = 1; hitHot = kills > before; shake = Math.max(shake, 0.34); view.dipBy(0.2); rouse(5); return; }
+  camera.getWorldDirection(aimDir); const h = cast(from, aimDir.clone()); if (h.barrel && h.dist < m.reach) return; if (h.dist < m.reach && world.hitKind !== 'water') { fx.impact(h.at, world.hitNormal.clone(), world.hitKind); sound.clang(h.at); shake = Math.max(shake, 0.3); rouse(8); }
+}
+interface Thrown { by: number; p: THREE.Vector3; v: THREE.Vector3; t: number; kind: 'frag' | 'molotov'; mesh: THREE.Mesh; spin: number }
+const thrown: Thrown[] = [], pyres: { p: THREE.Vector3; t: number; f: { p: THREE.Vector3; s: number; t: number }[]; lamp: (typeof world.lamps)[number] }[] = [];
+function toss() {
+  if (swing.busy || P.dead || healT > 0) return; let k = arsenal.throwing; if (!arsenal.count[k]) { k = k === 'frag' ? 'molotov' : 'frag'; if (!arsenal.count[k]) { say('ไม่มีระเบิดเหลือ', 1.4); return; } arsenal.throwing = k; } if (reloading > 0) { reloading = 0; view.stop(); } if (!arsenal.endless) arsenal.count[k]--; swing.start(k, 0.78, true); cool = Math.max(cool, 0.75); sound.foley('gear', 0.7);
+}
+function release() {
+  const k = swing.what as 'frag' | 'molotov', src = arsenal.models.get(k)!, mesh = new THREE.Mesh(src.geometry, src.material); camera.getWorldDirection(aimDir); right.set(1, 0, 0).applyQuaternion(camera.quaternion); const p = new THREE.Vector3(P.pos.x, P.pos.y + 1.62 - P.low * 0.5, P.pos.z).addScaledVector(right, 0.22).addScaledVector(aimDir, 0.45); ray.origin.set(P.pos.x, p.y, P.pos.z); ray.direction.copy(aimDir); if (world.trace(ray, 0.7) < 0.7) p.addScaledVector(aimDir, -0.45); scene.add(mesh); sound.whoosh(0.2); thrown.push({ by: net.me, p, v: aimDir.clone().multiplyScalar(15.5).add(new THREE.Vector3(P.vel.x * 0.6, 3.1, P.vel.z * 0.6)), t: k === 'frag' ? 2.3 : 6, kind: k, mesh, spin: Math.random() * 6 }); { const g = thrown[thrown.length - 1]; if (net.live) net.send({ t: 'throw', k, p: g.p.toArray(), v: g.v.toArray() }); }
+}
+/** A grenade somebody else threw. */
+function caught(by: number, k: 'frag' | 'molotov', p: number[], v: number[]) { const src = arsenal.models.get(k)!, mesh = new THREE.Mesh(src.geometry, src.material); scene.add(mesh); thrown.push({ by, p: new THREE.Vector3(...p), v: new THREE.Vector3(...v), t: k === 'frag' ? 2.3 : 6, kind: k, mesh, spin: 0 }); }
+function stepThrown(dt: number) {
+  for (let i = thrown.length - 1; i >= 0; i--) {
+    const g = thrown[i]; g.t -= dt; const sp = g.v.length(); let burst = g.t < 0;
+    if (sp > 0.25) { ray.origin.copy(g.p); ray.direction.copy(g.v).divideScalar(sp); const d = world.trace(ray, sp * dt + 0.06), nrm = world.hitNormal.clone(), kind = world.hitKind; let body = false; if (g.kind === 'molotov') body = zs.some((z) => living(z) && Math.hypot(z.x - g.p.x, z.z - g.p.z) < 0.45 && g.p.y > z.y && g.p.y < z.y + 1.8);
+      if (d < sp * dt + 0.06 || body) { if (g.kind === 'molotov') burst = true; else if (kind === 'water') { fx.splash(g.p, 8); sound.splash(g.p, 0.4); g.v.multiplyScalar(0.12); } else { g.p.addScaledVector(ray.direction, Math.max(0, d - 0.05)); g.v.addScaledVector(nrm, -1.42 * g.v.dot(nrm)).multiplyScalar(0.62); if (sp > 1.4) sound.clang(g.p); } } else g.p.addScaledVector(g.v, dt); }
+    const floor = world.ground(g.p.x, g.p.z, g.p.y); if (g.p.y < floor + 0.04) { g.p.y = floor + 0.04; if (g.kind === 'molotov') burst = true; else { g.v.y = Math.abs(g.v.y) > 1 ? Math.abs(g.v.y) * 0.34 : 0; g.v.x *= 0.7; g.v.z *= 0.7; } } else g.v.y -= 11 * dt;
+    g.mesh.position.copy(g.p); g.spin += dt * Math.min(14, sp * 1.6); g.mesh.rotation.set(g.spin, g.spin * 0.3, 0.4); if (g.kind === 'molotov' && Math.random() < dt * 40) fx.flame(v1.copy(g.p), 0.25);
+    if (!burst) continue; scene.remove(g.mesh); thrown.splice(i, 1); striker = g.by; if (!net.guest) rouse(32, g.p); if (g.kind === 'frag') { const at = g.p.clone().setY(Math.max(g.p.y, WATER) + 0.25); fx.fire(at); sound.boom(at); blast(at, 5.4, 300, 2); shake = Math.max(shake, 0.4); }
+    else { const at = g.p.clone().setY(world.ground(g.p.x, g.p.z, g.p.y + 0.4)); if (at.y < WATER) at.y = WATER; sound.glass(at); fx.fire(at.clone().setY(at.y + 0.3)); const f = Array.from({ length: 7 }, (_, q) => ({ p: new THREE.Vector3(at.x + Math.cos(q * 2.4) * 0.72 * Math.sqrt(q), at.y + 0.12, at.z + Math.sin(q * 2.4) * 0.72 * Math.sqrt(q)), s: 1.15, t: 0 })), lamp = { x: at.x, y: at.y + 1.1, z: at.z, c: 0xff7a28, k: 26, r: 15, bad: 2 }; world.lamps.push(lamp); world.ruin.fires.push(...f); pyres.push({ p: at, t: 9, f, lamp }); for (const z of zs) if (living(z) && Math.hypot(z.x - at.x, z.z - at.z) < 2.4 && Math.abs(z.y - at.y) < 1.8 && !net.guest) ignite(z, 5); } striker = 0;
+  }
+  for (let i = pyres.length - 1; i >= 0; i--) { const q = pyres[i]; if ((q.t -= dt) < 0) { world.ruin.fires = world.ruin.fires.filter((f) => !q.f.includes(f)); world.lamps.splice(world.lamps.indexOf(q.lamp), 1); pyres.splice(i, 1); continue; } for (const z of zs) if (living(z) && Math.hypot(z.x - q.p.x, z.z - q.p.z) < 2.1 && Math.abs(z.y - q.p.y) < 1.5 && !net.guest) ignite(z, 3.5); if (P.pos.distanceTo(q.p) < 1.9 && Math.random() < dt * 3) hurt(5); }
+}
+/** Bandage up: takes a moment, both hands busy. */
+function patch() { if (healT > 0 || P.dead || swing.busy) return; if (P.hp > 96) { say('ยังไม่บาดเจ็บ', 1.2); return; } if (!arsenal.count.medkit) { say('ไม่มีกล่องยา', 1.4); return; } if (reloading > 0) { reloading = 0; view.stop(); } arsenal.count.medkit--; healT = 1.7; cool = 1.7; sound.pickup('med'); }
+const LABEL: Record<string, string> = { frag: 'ระเบิดมือ', molotov: 'ระเบิดขวด', medkit: 'กล่องยา', ammo_pistol: 'กระสุนปืนพก', ammo_rifle: 'กระสุนไรเฟิล', ammo_shell: 'กระสุนลูกซอง', ammo_special: 'ลังอาวุธพิเศษ' };
+/** Picks up what lies underfoot; returns false when there is no room for it. */
+function grab(kind: Loot): boolean {
+  const got = (t: string, k: 'ammo' | 'med' | 'arm' = 'ammo') => { sound.pickup(k); say(t, 1.6); return true; };
+  if (kind === 'medkit' || kind === 'frag' || kind === 'molotov') { const top = { medkit: 3, frag: 5, molotov: 4 }[kind]; if (arsenal.count[kind] >= top) return false; arsenal.count[kind]++; return got(`ได้${LABEL[kind]}`, kind === 'medkit' ? 'med' : 'arm'); }
+  if (kind === 'ammo_special') { const l = guns.filter((g) => g.owned && SPECIAL.includes(g.id)); let n = 0; for (const g of l) n += arsenal.add(POOL_OF[g.id], g.id === 'lmg' ? 60 : g.id === 'flamer' ? 80 : g.id === 'arc' ? 8 : 5); return n ? got('ได้กระสุนอาวุธพิเศษ') : false; }
+  if (kind.startsWith('ammo_')) { const k = kind.slice(5) as 'pistol' | 'rifle' | 'shell', n = arsenal.add(k, { pistol: 28, rifle: 30, shell: 8 }[k]); return n ? got(`${LABEL[kind]} +${n}`) : false; }
+  if (kind.startsWith('gun_')) { const i = guns.findIndex((g) => g.id === kind.slice(4)), g = guns[i]; const fresh = !g.owned; if (fresh) { g.owned = true; g.ammo = g.mag; } if (!fresh && ONCE.includes(g.id)) { if (g.ammo >= g.mag) return false; g.ammo = g.mag; return got(`เติม${g.label}เต็มแล้ว`, 'arm'); } const n = arsenal.add(POOL_OF[g.id], g.id === 'pistol' ? 42 : g.id === 'rifle' ? 45 : g.id === 'shotgun' ? 10 : g.id === 'smg' ? 34 : g.id === 'lmg' ? 60 : g.id === 'flamer' ? 80 : g.id === 'arc' ? 8 : 6); if (!fresh && !n) return false; got(fresh ? `ได้${g.label}` : `กระสุน${g.label} +${n}`, 'arm'); if (fresh) { arm(false); swap(i); } return true; }
+  const m = kind as MeleeId; if (arsenal.owned.has(m)) return false; arsenal.owned.add(m); arsenal.melee = m; got(`ได้${MELEE[m].label}`, 'arm'); if (wield) sound.foley('cloth', 0.6); return true;
+}
+function stepLoot(dt: number) {
+  if (healT > 0) { const was = healT; healT -= dt; if (was > 0.35 && healT <= 0.35) { P.hp = Math.min(100, P.hp + 70); say('ทำแผลแล้ว', 1.2); } }
+  for (const q of arsenal.items) { if (q.gone || Math.abs(q.y - P.pos.y) > 1.2) continue; const d = Math.hypot(q.x - P.pos.x, q.z - P.pos.z); if (d < 9 && Math.random() < dt * 0.9) fx.particle(v1.set(q.x + (Math.random() - 0.5) * 0.3, q.y + 0.1 + Math.random() * 0.15, q.z + (Math.random() - 0.5) * 0.3), 0, 0.25, 0, 1.5, 1.15, 0.6, 0.8, 0.022, 0.8, 0); if (d < 1.15 && !(q.kind in MELEE) && !q.kind.startsWith('gun_') && grab(q.kind)) arsenal.take(q); }
+}
+/** The dead still carry what they carried. */
+function spoils(z: Z) { const q = Math.random(), y = world.ground(z.x, z.z, z.y); if (mode === 'stress' || y < WATER || q > 0.2) return; const low = guns.filter((g) => g.owned && !SPECIAL.includes(g.id)).every((g) => arsenal.spare(g) < g.mag); leave(q < 0.018 ? 'medkit' : q < 0.03 ? 'frag' : q < 0.038 ? 'molotov' : q < (low ? 0.2 : 0.13) ? (['ammo_pistol', 'ammo_rifle', 'ammo_shell'] as const)[Math.floor(Math.random() * 3)] : 'ammo_pistol', z.x + Math.random() - 0.5, y, z.z + Math.random() - 0.5); }
+
+let shotSeen = true, shotT = 0;
+function fire() {
+  if (gun.pump && reloading > 0 && gun.ammo > 0) { reloading = 0; view.stop(); cool = 0.18; } if (cool > 0 || reloading > 0 || P.dead || P.sprint > 0.45 || swing.busy || healT > 0 || (gun.id === 'minigun' && trigger && spool < 0.8)) return;
+  if (gun.ammo <= 0) { sound.click(); cool = 0.25; if (arsenal.spare(gun) > 0) reload(); else runDry(); return; }
+  gun.ammo--; cool = gun.rate; shotSeen = false; if (gun.id !== 'saw') probe(); sound.shot(gun.id); if (gun.pump) { setTimeout(() => sound.foley('pumpback', 0.55), 290); setTimeout(() => sound.foley('pumpfwd', 0.6), 470); } else if (!gun.auto) setTimeout(() => sound.foley('reset', 0.4), 90); if (gun.auto && gun.ammo < 6) sound.foley('dry', 0.28 + 0.07 * (6 - gun.ammo)); if (!gun.ammo && !gun.pump) sound.foley('boltback', 0.5);
+  rouse(gun.id === 'saw' ? 14 : 24); shake = Math.max(shake, 0.1 + gun.kick * 4); view.fire(gun, P.aim, gun.ammo); heat = Math.min(1, heat + (gun.auto ? 0.045 : 0.12)); { const k = gun.kick * (0.75 + Math.random() * 0.5) * (1 - P.aim * 0.2) * (P.crouch ? 0.8 : 1) * 1.18; kickPitch += k; climb += k * 0.55; } drift = Math.max(-1, Math.min(1, drift + (Math.random() - 0.5) * 0.9)); P.yaw += ((Math.random() - 0.5) * 0.9 + drift * 0.75) * gun.kick * (1 - P.aim * 0.2);
+  gun.muzzle.getWorldPosition(mz); camera.getWorldDirection(aimDir); muzzleLight.position.copy(mz).addScaledVector(aimDir, 0.45); muzzleLight.intensity = (15 + Math.random() * 7) * Math.min(1.4, gun.flash);
+  flashTex.position.copy(mz); { const q = gun.flash * (0.75 + Math.random() * 0.55), long = gun.id === 'pistol' ? 0.6 : gun.id === 'shotgun' ? 1.25 : gun.id === 'minigun' || gun.id === 'lmg' ? 1.15 : 0.95; flashTex.scale.setScalar(1); star.scale.setScalar(q); jets.scale.set(q, q, q * long); jets.rotation.z = Math.random() * 3; gun.muzzle.getWorldQuaternion(jets.quaternion); jets.rotateZ(Math.random() * 3); } flame.k.value = gun.id === 'launcher' ? 0.35 : 0.8 + Math.random() * 0.45; flame.s.value = Math.random() * 60; flame.side.value = gun.id === 'pistol' || gun.id === 'shotgun' ? 0 : Math.random() < 0.7 ? 1 : 0; flame.age.value = 0; flashAge = 0;
+  camera.getWorldDirection(aimDir); right.set(1, 0, 0).applyQuaternion(camera.quaternion); up.set(0, 1, 0).applyQuaternion(camera.quaternion);
+  if (gun.id === 'saw') { flame.k.value = 0; muzzleLight.intensity = 0; rip(); return; }
+  if (gun.id === 'flamer' || gun.id === 'arc') { flame.k.value = 0; muzzleLight.color.set(gun.id === 'arc' ? 0x7fc4ff : 0xffb070); const at = camera.position.clone(); if (P.view > 0.5) at.addScaledVector(aimDir, camera.position.distanceTo(v1.copy(P.pos).setY(P.pos.y + 1.5))); if (gun.id === 'arc') bolt(at, aimDir.clone()); else spray(at, aimDir.clone()); return; }
+  muzzleLight.color.set(0xffc98a); fx.muzzle(mz, aimDir, gun.flash); if (gun.id !== 'launcher') { v2.copy(mz).addScaledVector(aimDir, gun.id === 'pistol' ? -0.12 : -0.5).addScaledVector(right, 0.03).addScaledVector(up, 0.01); const hull = !!gun.pump, at = v2.clone(), r = right.clone(), u = up.clone(), f = aimDir.clone(), c = P.vel.clone(); if (hull) brassLater = { t: 0.33, go: () => fx.eject(at, r, u, f, c, true) }; else fx.eject(at, r, u, f, c, false); }
+  const sp = (gun.spread + bloomSpread) * (1 - P.aim * 0.6); bloomSpread = Math.min(0.03, bloomSpread + 0.0035);
+  const start = camera.position.clone(); if (P.view > 0.5) start.addScaledVector(aimDir, camera.position.distanceTo(v1.copy(P.pos).setY(P.pos.y + 1.5)));
+  if (gun.id === 'launcher') { launch(start, aimDir); return; }
+  const before = kills, ends: THREE.Vector3[] = []; let struck = false; hitHot = false;
+  for (let i = 0; i < gun.pellets; i++) {
+    const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * sp, d = aimDir.clone().addScaledVector(right, Math.cos(a) * r).addScaledVector(up, Math.sin(a) * r).normalize();
+    const h = cast(start, d), nrm = world.hitNormal.clone(), surf = world.hitKind; if (Math.random() < 0.34 || gun.pellets > 1) ends.push(h.at.clone());
+    if (h.z) { struck = true; if (h.part === 'core' || h.part === 'head') hitHot = true; damage(h.z, h.part, gun.damage * Math.max(0.35, 1 - (h.dist / gun.range) ** (gun.pellets > 1 ? 1 : 2) * 0.6), d, h.at); }
+    else if (h.barrel) { struck = true; explode(h.barrel); }
+    else if (surf === 'water') { fx.splash(h.at, 5); if (!i) sound.splash(h.at, 0.14); }
+    else if (h.dist < 119) { fx.impact(h.at, nrm, surf); if (i < 2) sound.impact(h.at, surf === 'metal'); }
+  }
+  if (ends.length) fx.tracer(mz.clone(), ends); if (struck) { hitT = 1; sound.ding(kills > before); }
+}
+// Grenades fly in an arc and burst on the first thing they touch.
+const shells: { p: THREE.Vector3; v: THREE.Vector3; t: number; mesh: THREE.Mesh; by: number }[] = [], shellGeo = new THREE.CapsuleGeometry(0.03, 0.05, 4, 10).rotateX(Math.PI / 2), shellMat = new THREE.MeshStandardMaterial({ color: 0xb8872e, metalness: 0.8, roughness: 0.3, emissive: 0xff6a10, emissiveIntensity: 1.5 });
+function launch(from: THREE.Vector3, dir: THREE.Vector3, by = net.me) { if (net.live && by === net.me) net.send({ t: 'shell', p: from.toArray(), d: dir.toArray() }); const mesh = new THREE.Mesh(shellGeo, shellMat); scene.add(mesh); shells.push({ p: from.clone().addScaledVector(dir, 0.6), v: dir.clone().multiplyScalar(30).add(new THREE.Vector3(0, 1.6, 0)), t: 3, mesh, by }); }
+function stepShells(dt: number) {
+  for (let i = shells.length - 1; i >= 0; i--) {
+    const s = shells[i], sp = s.v.length(), h = cast(s.p, v2.copy(s.v).divideScalar(sp).clone()); s.t -= dt;
+    if (h.dist <= sp * dt || s.t < 0) { const at = h.dist <= sp * dt ? h.at.clone() : s.p; at.y = Math.max(at.y, WATER + 0.1); scene.remove(s.mesh); shells.splice(i, 1); fx.fire(at); sound.boom(at); striker = s.by; blast(at, 4.3, 260, 2); striker = 0; continue; }
+    s.p.addScaledVector(s.v, dt); s.v.y -= 9 * dt; s.mesh.position.copy(s.p); s.mesh.lookAt(v2.copy(s.p).add(s.v));
+    fx.particle(s.p, 0, 0.3, 0, 0.3, 0.3, 0.3, 0.25, 0.12, 0.4, -0.5);
+  }
+}
+function reload() { if (reloading > 0 || gun.ammo === gun.mag || wield || swing.busy || healT > 0) return; gun.spare = arsenal.spare(gun); if (!gun.spare) { say('ไม่มีกระสุนสำรอง', 1.2); return; } reloading = view.start(gun); }
+/** Next gun you own in that direction. */
+function cycle(d: number) { let i = guns.indexOf(gun); for (let k = 0; k < guns.length; k++) { i = (i + d + guns.length) % guns.length; if (guns[i].owned) break; } if (wield) arm(false); else swap(i); }
+function swap(i: number) { i = (i + guns.length) % guns.length; if (guns[i] === gun || healT > 0) return; view.draw(gun); gun = guns[i]; reloading = 0; cool = 0.42; heat = 0; }
+function hurt(n: number, own = false) {
+  if (!own) n /= perk().tough ?? 1;
+  if (P.dead || god) return; P.hp -= n; P.hurtAt = time; shake = Math.max(shake, 0.35); sound.hurt();
+  if (P.hp <= 0) { P.hp = 0; P.dead = 5; combo = 0; say('คุณล้มแล้ว กลับมาใน 5 วินาที', 4.5); }
+}
+function shockWater(i: number, by = net.me) {
+  const s = world.switches[i]; if (net.guest && by === net.me) { net.send({ t: 'shock', i }); return; } if (s.ready > 0) return; if (net.live && net.leads) net.send({ t: 'wshock', i }); s.ready = 18; const c = s.at.clone(); fx.electric(c, 14, 2.4); sound.shock(c); let n = 0;
+  if (!net.guest) for (const z of zs) if ((living(z) || z.state === 'swim') && wetAt(z) && Math.hypot(z.x - c.x, z.z - c.z) < 15) { if (z.state === 'swim') { z.y = -0.3; } if (z.kind === 'hunter') { z.by = by; wound(z); continue; } if (z.elite) { z.hp -= 700; z.glow = 3; if (z.hp <= 0) kill(z); continue; } if (z.state === 'wire') continue; z.state = 'shocked'; z.clip = 'shock'; z.t = Math.random() * 0.5; z.wake = 0; award(TYPE[z.kind].pay, by); n++; if (z.kind === 'bloater') gas(z); if (Math.random() < 0.3) z.fuse = 0.9 + Math.random() * 1.6; }
+  if (world.wet(P.pos.x, P.pos.z) && Math.hypot(P.pos.x - c.x, P.pos.z - c.z) < 15 && P.pos.y < WATER) { hurt(55); say('ยืนในน้ำตอนปล่อยไฟ!', 1.6); } else if (n) say(`ไฟช็อต ${n} ตัว`, 1.6);
+}
+
+// ---------- mission ----------
+let chaseAt = 0; let bossT = 40, use = 0, wave = 0, spawnT = 0, chaseT = 0, won = false, god = params.has('god');
+const sayEl = $('#say'); let sayT = 0; function say(t: string, s = 2.5) { sayEl.textContent = t; sayEl.style.opacity = '1'; sayT = s; }
+/** One step of the mission, done by anyone. In a shared match the leader's game keeps the books. */
+function act(what: string, i = 0) {
+  if (net.guest) { net.send({ t: 'do', what, i }); return; } const m = mission, done = (t: string) => { P.safe.copy(P.pos); m.next(); sound.chime(); tell(t, 3, 'chime'); };
+  if (what === 'key' && m.stage === 0) done('ได้กุญแจแล้ว ไปเก็บฟิวส์ 3 ตัว');
+  else if (what === 'fuse' && m.stage === 1 && !m.got[i] && i >= 0 && i < 3) { m.got[i] = true; m.sync(); const n = m.got.filter(Boolean).length; if (n === 3) done('ครบแล้ว ไปสตาร์ตเครื่องปั่นไฟ'); else { sound.chime(); tell(`ได้ฟิวส์ ${n} จาก 3 ตัว`, 2.5, 'chime'); } }
+  else if (what === 'gen' && m.stage === 2 && !m.defending) { m.hold = 50; P.safe.copy(P.pos); sound.alarm(); tell('เสียงเครื่องเรียกฝูงใหญ่ ต้านไว้!', 3, 'alarm'); world.strike(); }
+  else if (what === 'panel' && m.stage === 3) { sound.alarm(); bossT = Math.min(bossT, 1); done('ไฟมาแล้ว รถไฟจะออก ขึ้นชานชาลา ๑'); }
+  else if (what === 'train' && m.stage === 4) { m.next(); world.trainDoor = true; won = true; if (net.live) snapshot(); finish(); }
+}
+function interact(): { text: string; run: () => void; hold?: boolean } | null {
+  const near = (p: THREE.Vector3, r: number) => Math.abs(p.y - P.pos.y) < 1.6 && Math.hypot(p.x - P.pos.x, p.z - P.pos.z) < r, s = world.spots;
+  if (mode !== 'stress') {
+    if (mission.stage === 0 && near(s.office, 2.2)) return { text: 'หยิบกุญแจ', run: () => act('key') };
+    if (mission.stage === 1) { const i = s.fuse.findIndex((f, k) => !mission.got[k] && near(f, 2.2)); if (i >= 0) return { text: 'หยิบฟิวส์', run: () => act('fuse', i) }; }
+    if (mission.stage === 2 && !mission.defending && near(s.generator, 2)) return { text: 'กดค้างเพื่อสตาร์ตเครื่อง', hold: true, run: () => act('gen') };
+    if (mission.stage === 3 && near(s.panel, 2.2)) return { text: 'กดค้างเพื่อใส่ฟิวส์', hold: true, run: () => act('panel') };
+    if (mission.stage === 4 && near(s.train, 2.4)) return { text: 'กดค้างเพื่อขึ้นรถไฟ', hold: true, run: () => act('train') };
+  }
+  { let b: (typeof arsenal.items)[number] | null = null, d = 1.9; for (const q of arsenal.items) { if (q.gone || !(q.kind in MELEE || q.kind.startsWith('gun_')) || Math.abs(q.y - P.pos.y) > 1.3) continue; const e = Math.hypot(q.x - P.pos.x, q.z - P.pos.z); if (e < d) { d = e; b = q; } } if (b) { const q = b, g = guns.find((k) => `gun_${k.id}` === q.kind), name = g ? g.label : MELEE[q.kind as MeleeId].label; if (g || !arsenal.owned.has(q.kind as MeleeId)) return { text: `เก็บ${name}`, run: () => { if (grab(q.kind)) arsenal.take(q); else say(`${name} เต็มแล้ว`, 1.2); } }; } }
+  const i = world.switches.findIndex((s) => near(s.pos, 1.9)); if (i >= 0) { const s = world.switches[i]; return s.ready > 0 ? { text: `ตู้ไฟกำลังชาร์จ ${Math.ceil(s.ready)}`, run: () => {} } : { text: 'ปล่อยไฟลงน้ำ', run: () => shockWater(i) }; }
+  return null;
+}
+function direct(dt: number) {
+  if (net.guest) return; const n0 = crowd(), full = cap + Math.min(cap * 0.32 * (n0 - 1), Math.max(0, 200 - cap) * (1 - (1 - (n0 - 1) / 7) ** 1.5)) /* 200 at once is all we draw, so every one of the eight must still add some */, alive = zs.reduce((n, z) => n + (living(z) || z.state === 'swim' ? 1 : 0), 0); let target = 0; wave += dt;
+  if (mode === 'stress') target = cap;
+  else if (mission.defending) target = full * Math.min(1, 0.5 + (50 - mission.hold) / 45);
+  else { const c = wave % 44, base = [0.26, 0.38, 0.42, 0.55, 0.78][Math.min(4, mission.stage)]; target = full * base * (c < 10 ? 0.45 : c < 34 ? 1 : 0.55); if (frenzy > 0) target = Math.max(target, full * 0.6); if (trance > 0) target = 0; }
+  if ((chaseT -= dt) < 0) { const l = foes(); chaseT = 0.28 / Math.min(4, l.length); const q = l[chaseAt++ % l.length]; world.space.use(q.field); world.space.chase(q.pos.x, q.pos.y, q.pos.z); world.space.use(0); for (let i = zs.length - 1; i >= 0; i--) if (l.every((f) => Math.hypot(zs[i].x - f.pos.x, zs[i].z - f.pos.z) > 92) && zs[i].kind !== 'hunter' && !zs[i].elite) zs.splice(i, 1); if (boss && !zs.includes(boss)) boss = null; }
+  if ((spawnT -= dt) <= 0 && alive < target && !won) { const burst = mode === 'stress' ? 12 : mission.defending || mission.stage === 4 ? 3 : 1; for (let i = 0; i < burst && alive + i < target; i++) spawn(mode === 'stress'); spawnT = (mode === 'stress' ? 0.02 : mission.defending || mission.stage === 4 ? 0.16 : 0.4) / (1 + 0.25 * (n0 - 1)); }
+  if (mode !== 'stress' && mission.stage >= 1 && !boss && !won && (bossT -= dt) < 0 && model.has('hunter') && !zs.some((z) => z.kind === 'hunter' || z.elite)) { if (quiet) { boss = spawn(false, 'hunter'); if (boss) boss.state = 'chase'; } else if (event('boss')) lastEv = 'boss'; bossT = 110 / (1 + 0.2 * (n0 - 1)); }
+  if (mission.defending) { const g = world.spots.generator, away = Math.min(...foes().map((q) => Math.hypot(q.pos.x - g.x, q.pos.z - g.z))); if (away < 34) mission.hold -= dt; else if (sayT <= 0) tell('กลับไปที่เครื่องปั่นไฟ', 1); if (mission.hold <= 0) { mission.hold = 0; P.safe.copy(g); mission.next(); sound.alarm(); tell('เครื่องติดแล้ว เอาฟิวส์ไปใส่ตู้ไฟ', 3.5, 'alarm'); } }
+  let n = 0; for (let i = zs.length - 1; i >= 0; i--) if (zs[i].state === 'corpse') { n++; if (zs[i].age > 17 || n > 60) zs.splice(i, 1); }
+}
+
+// ---------- the shared match ----------
+/** The menu is open but the match goes on: nobody can stop the night for the others. */
+let frozen = false, meT = 0, snapT = 0, pingT = 0; const byId = new Map<number, Z>(), blades = new Map<number, THREE.Mesh>();
+const matBlade = (m: Mate) => { let b = blades.get(m.id); if (!b) { const q = arsenal.models.get('machete')!; blades.set(m.id, (b = new THREE.Mesh(q.geometry, q.material))); } return b; };
+/** Keep one body per seat, and hand the dead over when the leader changes. */
+let ledBefore = false;
+function seats() {
+  const room = net.room; if (!room) return; drawParty(); if (net.lost && started) { say(net.lost, 5); }
+  if (room.started) { for (const q of room.seats) { if (q.id === net.me) continue; let m = mates.get(q.id); if (!m) { const h = new Hero(scene, false); h.root.visible = false; void h.use(q.hero as HeroId); m = new Mate(q.id, q.name, h, q.hero as HeroId, scene, guns); mates.set(q.id, m); } if (m.away !== q.away) { m.away = q.away; if (started) say(q.away ? `${q.name} หลุด รอกลับมา` : `${q.name} กลับมาแล้ว`, 2); } } }
+  if (net.live && started && net.leads && !ledBefore && !won) { for (const z of zs) { z.to = undefined; z.lost = 0; z.wake = 0; if (z.state === 'attack') z.state = 'chase'; if (z.core <= 0) z.core = TYPE[z.kind].core; } nextId = zs.reduce((n, z) => Math.max(n, z.id), nextId); evT = 30; bossT = 60; }
+  ledBefore = net.leads;
+}
+net.changed = seats;
+const bornNote = (z: Z) => ({ id: z.id, kind: z.kind, skin: z.skin, x: +z.x.toFixed(2), y: +z.y.toFixed(2), z: +z.z.toFixed(2), yaw: +z.yaw.toFixed(2), state: z.state, scale: +z.scale.toFixed(3), girth: +z.girth.toFixed(3), tint: +z.tint.toFixed(2), blood: +z.blood.toFixed(2), high: +z.high.toFixed(2), gait: z.gait, stand: z.stand, dye: z.dye.map((v) => +v.toFixed(2)), speed: +z.speed.toFixed(2), hp: Math.round(z.hp), mask: z.mask, name: z.elite?.name, max: z.elite?.max });
+function born(q: ReturnType<typeof bornNote>) {
+  if (byId.has(q.id)) return; if (zs.length >= MAX - 4) { const i = zs.findIndex((z) => z.state === 'corpse'); if (i < 0) return; zs.splice(i, 1); }
+  const z: Z = { id: q.id, by: 0, kind: q.kind, skin: q.skin, x: q.x, y: q.y, z: q.z, yaw: q.yaw, state: q.state, clip: 'i_zombie', t: Math.random() * 3, run: q.speed > 2.5, hp: q.hp, core: TYPE[q.kind].core, limb: { armR: 60, legL: 65, legR: 65 }, mask: q.mask, speed: q.speed, scale: q.scale, tint: q.tint, blood: q.blood, glow: 1, hit: false, age: 0, groan: Math.random() * 5, wake: 0, flinch: 0, fuse: 0, gen: 0, row: 0, m: new THREE.Matrix4(), vis: false, far: 99, rag: 0, lost: 0, pose: newPose(), push: [], pushAt: 0, spin: 0, high: q.high, gait: q.gait, stand: q.stand, dye: q.dye, girth: q.girth, elite: q.name ? { name: q.name, max: q.max ?? 1, t: 5 } : undefined }; zs.push(z); byId.set(z.id, z); if (q.state === 'rise') fx.splash(v1.set(z.x, WATER, z.z), 3);
+}
+/** The leader's word on where everybody is, twelve times a second. */
+function snapshot(to = 0) {
+  if (births.length || to) { const l = (to ? zs.filter((z) => z.state !== 'corpse') : births).map(bornNote); for (let i = 0; i < l.length; i += 30) net.send({ t: 'wborn', to: to || undefined, l: l.slice(i, i + 30) }); if (!to) births.length = 0; }
+  const l: Ghost[] = zs.filter((z) => z.state !== 'corpse' || z.age < 3).map((z) => ({ id: z.id, x: z.x, y: z.y, z: z.z, yaw: z.yaw, state: STATES.indexOf(z.state), speed: z.speed, mask: z.mask, hp: z.hp / (z.elite?.max ?? TYPE[z.kind].hp), glow: z.glow, flags: (burning.has(z) ? 1 : 0) | (z.run ? 2 : 0) })), g = mission.got;
+  net.raw(pack({ time, stage: mission.stage, got: (g[0] ? 1 : 0) | (g[1] ? 2 : 0) | (g[2] ? 4 : 0), hold: mission.hold, boss: boss && living(boss) ? boss.id : 0, bossHp: boss ? boss.hp / (boss.elite?.max ?? TYPE.hunter.hp) : 0, frenzy, count: l.length }, l));
+}
+let bossShare = -1;
+function hearWorld(d: DataView) {
+  if (!net.guest || !started) return; const [w, l] = unpack(d), seen = new Set<number>(); frenzy = w.frenzy; mission.hold = w.hold; bossShare = w.boss ? w.bossHp : -1; boss = w.boss ? byId.get(w.boss) ?? null : null;
+  const got = [1, 2, 4].map((b) => (w.got & b) > 0); if (w.stage !== mission.stage || got.some((g, i) => g !== mission.got[i])) { mission.got = got; if (w.stage > mission.stage) P.safe.copy(P.pos); mission.stage = w.stage; mission.sync(); if (w.stage >= 5 && !won) { world.trainDoor = true; won = true; finish(); } }
+  for (const g of l) {
+    seen.add(g.id); const z = byId.get(g.id); if (!z) continue; const st = STATES[g.state], was = z.state; if (!z.to) { z.x = g.x; z.y = g.y; z.z = g.z; } z.to = g; z.speed = g.speed; z.glow = g.glow; z.hp = g.hp * (z.elite?.max ?? TYPE[z.kind].hp); z.run = !!(g.flags & 2); if (g.flags & 1) burning.set(z, 0.5); else burning.delete(z);
+    const fresh = g.mask & ~z.mask; if (fresh) { z.mask |= g.mask; z.blood = 1; v1.set(z.x, z.y + 1.1, z.z); if (fresh & coreBit(z.skin)) { const p = v1.clone(); fx.core(p); sound.pop(p); } else fx.blood(v1, v2.set(0, 1, 0), 14); }
+    if (st === was) continue; if (st === 'corpse') { if (living(z)) { z.state = 'dying'; z.age = 0; collapse(z); } continue; }
+    if (st === 'dying') { if (was === 'corpse' || was === 'dying') continue; z.state = 'dying'; z.clip = 'shot'; z.t = 0.75; z.age = 0; z.hp = 0; collapse(z); if (Math.random() < 0.55) sound.cry(v1.set(z.x, z.y + 1.2, z.z), 'death', z.high); continue; }
+    if (z.rag > 0) { z.x = g.x; z.y = g.y; z.z = g.z; z.yaw = g.yaw; eul.set(0, z.yaw, 0); z.m.compose(v1.set(z.x, z.y, z.z), quat.setFromEuler(eul), v2.set(z.scale * z.girth, z.scale, z.scale * z.girth)); if (st === 'wake') waken(z, z.yaw); else risen(z); sound.groan(v1.set(z.x, z.y + 0.5, z.z), true, z.high); }
+    if (was === 'lure' && st === 'chase') sound.scream(v1.set(z.x, z.y + 1.5, z.z)); if (st === 'attack') { z.t = 0.05; if (Math.hypot(z.x - P.pos.x, z.z - P.pos.z) < 14) sound.groan(v1.set(z.x, z.y + 1, z.z), true, z.high); } if (st === 'stun' || st === 'shocked') z.t = 0.4; z.state = st; z.age = 0;
+  }
+  for (let i = zs.length - 1; i >= 0; i--) { const z = zs[i]; if (!seen.has(z.id) && living(z) && z.to) { byId.delete(z.id); zs.splice(i, 1); } }
+}
+/** On everyone else's screen the dead only act: they glide to where the leader has them and play the part. */
+function stepPuppet(z: Z, i: number, dt: number) {
+  z.age += dt; z.flinch = Math.max(0, z.flinch - dt); if (z.state === 'dying' && z.age > 1.6) { z.state = 'corpse'; z.age = 0; } if (z.state === 'corpse' && z.age > 17) { byId.delete(z.id); zs.splice(i, 1); return; } if (z.rag > 0) { z.row = z.rag; if (z.state === 'corpse' && z.age > 14) z.m.elements[13] -= dt * 0.3; return; }
+  const g = z.to, yaw0 = z.yaw, x0 = z.x, z0 = z.z; if (g) { const far = Math.hypot(g.x - z.x, g.z - z.z), k = far > 5 ? 1 : 1 - Math.exp(-dt * 9); z.x += (g.x - z.x) * k; z.z += (g.z - z.z) * k; z.y += (g.y - z.y) * k; z.yaw += wrap(g.yaw - z.yaw) * k; }
+  const v = Math.min(7, Math.hypot(z.x - x0, z.z - z0) / Math.max(dt, 1e-3)), wet = wetAt(z), dist = Math.hypot(P.pos.x - z.x, P.pos.z - z.z);
+  switch (z.state) {
+    case 'chase': case 'rise': z.clip = v < 0.12 && !crawling(z) ? z.stand : gaitOf(z); z.t += dt * (z.clip === 'crawl' ? v * 0.42 : z.clip === 'run' ? v * 0.235 : pace(z, Math.max(v, 0.3))); if ((z.groan -= dt) < 0) { z.groan = 3 + Math.random() * 8; if (dist < 16) sound.groan(v1.set(z.x, z.y + 1, z.z), z.run, z.high); } if (wet && Math.random() < dt * (z.run ? 4 : 1.2)) fx.ripple(z.x, z.z, z.run ? 0.9 : 0.6); if ((z.kind === 'hunter' || (z.elite && z.kind === 'bloater')) && (z.wake -= dt) < 0) { z.wake = 0.7; sound.thud(v1.set(z.x, z.y, z.z)); shake = Math.max(shake, 0.35 * Math.max(0, 1 - dist / 14)); } break;
+    case 'attack': if (!crawling(z)) z.clip = 'claw'; z.t = Math.min(1.25, z.t + dt * (z.kind === 'hunter' ? 0.8 : 1.15)); break;
+    case 'swim': if (Math.random() < dt * 5) fx.ripple(z.x, z.z, 0.65); break; case 'wire': z.clip = 'crawl'; z.t += dt * 1.3; break; case 'lure': z.clip = z.stand; z.t += dt; break; case 'trance': z.clip = crawling(z) ? 'crawl' : z.stand; z.t += dt * (0.25 + Math.random() * 0.5); break;
+    case 'stun': z.clip = 'shock'; z.t = Math.min(2.4, z.t + dt * 0.8); break; case 'shocked': z.clip = 'shock'; z.t += dt * 1.5; break; case 'wake': z.t += dt; break; case 'dying': z.clip = 'shot'; z.t += dt * 1.45; break;
+  }
+  eul.set(0, z.yaw, z.state === 'wire' ? Math.PI : 0); quat.setFromEuler(eul); v1.set(z.x, z.y + (z.state === 'wire' ? 0.55 : crawling(z) && wet ? 0.16 : 0), z.z); z.spin = dt > 0.002 ? wrap(z.yaw - yaw0) / dt : z.spin; z.m.compose(v1, quat, v2.set(z.scale * z.girth, z.scale, z.scale * z.girth)); z.row = model.frame(z.clip, z.t, model.loops(z.clip));
+}
+/** Everything that goes out: your place, your shots, what you hit; and for the leader, the state of the world. */
+function stepNet(dt: number) {
+  if ((meT -= dt) < 0) { meT = 1 / 15; net.raw(packMe({ x: P.pos.x, y: P.pos.y, z: P.pos.z, yaw: P.yaw, pitch: P.pitch, vx: P.vel.x, vz: P.vel.z, low: Math.min(1, P.low + (P.slide > 0 ? 0.4 : 0)), air: P.air ? 1 : 0, gun: guns.indexOf(gun), hp: P.hp, dead: P.dead > 0, wield, firing: trigger && !wield, kills, money })); }
+  if (hitsOut.length) { net.send({ t: 'hits', l: hitsOut.splice(0, 60) }); } if (burnOut.length) net.send({ t: 'burn', l: burnOut.splice(0) });
+  shotT -= dt; if (!shotSeen && shotT <= 0) { shotSeen = true; shotT = 0.085; camera.getWorldDirection(aimDir); net.send({ t: 'shot', d: aimDir.toArray().map((v) => +v.toFixed(3)) }); }
+  if (net.leads && (snapT -= dt) < 0) { snapT = 1 / 12; snapshot(); } if ((pingT -= dt) < 0) { pingT = 3; net.beat(); }
+}
+const mateRay = new THREE.Ray();
+net.bytes = (from, kind, d) => { if (kind === 1) hearWorld(d); else if (kind === 2) mates.get(from)?.hear(unpackMe(d), time); };
+net.on = (m: Msg) => {
+  const from = m.from ?? 0, mate = mates.get(from), num = (k: string) => +(m[k] as number) || 0; if (m.t === 'go') { begin(); return; } if (m.t === 'gone') { const q = mates.get(m.id as number); if (q) { say(`${q.name} ออกจากเกม`, 2); q.gone(); mates.delete(q.id); } return; } if (m.t === 'back') { if (net.leads && started) { net.send({ t: 'wspots', to: m.id as number, l: spotList() }); snapshot(m.id as number); } return; } if (!started) return;
+  switch (m.t) {
+    case 'shot': { if (!mate?.muzzle) return; mate.kick(); const g = guns[mate.gunAt], p = mate.muzzle.getWorldPosition(new THREE.Vector3()), dir = new THREE.Vector3(...(m.d as number[])); if (!g || g.id === 'saw') return; if (g.id === 'flamer') { fx.jet(p, dir); return; } fx.muzzle(p, dir, g.flash); fx.sparks(p, 2); mateRay.origin.copy(p); mateRay.direction.copy(dir); const d = world.trace(mateRay, 60); if (g.id === 'arc') fx.zap([p, mateRay.at(Math.min(d, 14), new THREE.Vector3())]); else fx.tracer(p, [mateRay.at(d, new THREE.Vector3())]); sound.shotAt(p); return; }
+    case 'slash': mate?.slash(); return; case 'throw': caught(from, m.k === 'molotov' ? 'molotov' : 'frag', m.p as number[], m.v as number[]); return; case 'shell': launch(new THREE.Vector3(...(m.p as number[])), new THREE.Vector3(...(m.d as number[])), from); return; case 'barrel': { const b = world.barrels[num('i')]; if (b) explode(b, true); return; }
+    // what the others ask of the leader
+    case 'hits': if (net.leads && mate) { striker = from; for (const h of (m.l as unknown[][]).slice(0, 60)) { const z = zs.find((q) => q.id === h[0]); if (!z || !living(z) || Math.hypot(z.x - mate.pos.x, z.z - mate.pos.z) > 130) continue; const part = h[1] as Part, dir = new THREE.Vector3(+(h[3] as number), +(h[4] as number), +(h[5] as number)); if (!isFinite(dir.lengthSq())) continue; force = Math.min(12, +(h[6] as number) || 3); damage(z, part, Math.min(320, Math.max(0, +(h[2] as number) || 0)), dir, model.joint(part === 'head' || part === 'core' ? part : 'body', z.row, z.m, new THREE.Vector3(), z.skin)); force = null; } striker = 0; } return;
+    case 'burn': if (net.leads) { striker = from; for (const id of (m.l as number[]).slice(0, 60)) { const z = zs.find((q) => q.id === id); if (z) { ignite(z, 4); z.hp -= 9; } } striker = 0; } return;
+    case 'rouse': if (net.leads && mate) rouse(Math.min(32, num('r')), mate.pos); return; case 'shock': if (net.leads && world.switches[num('i')]) shockWater(num('i'), from); return; case 'clear': if (net.leads) for (let i = zs.length - 1; i >= 0; i--) if (living(zs[i]) && !zs[i].elite && zs[i].kind !== 'hunter' && Math.hypot(zs[i].x - num('x'), zs[i].z - num('z')) < 14) zs.splice(i, 1); return;
+    case 'do': if (net.leads && mate) { const q = world.spots, at = { key: q.office, fuse: q.fuse[num('i')], gen: q.generator, panel: q.panel, train: q.train }[m.what as string]; if (at && Math.hypot(at.x - mate.pos.x, at.z - mate.pos.z) < 5) act(m.what as string, num('i')); } return;
+    // what the leader tells everyone
+    case 'wborn': for (const q of m.l as ReturnType<typeof bornNote>[]) born(q); return; case 'wspots': placeSpots(m.l as number[][]); return; case 'wpay': award(num('n')); return; case 'wloot': arsenal.drop(m.k as Loot, num('x'), num('y'), num('z')); return;
+    case 'wbite': P.hits.unshift({ a: Math.atan2(-num('ux'), num('uz')), t: time }); P.hits.length = Math.min(3, P.hits.length); hurt(num('n')); if (m.throws) { P.vel.x += num('ux') * 16; P.vel.z += num('uz') * 16; } return;
+    case 'wgas': { const p = new THREE.Vector3(...(m.p as number[])); clouds.push({ p, t: num('s') }); fx.burstGas(p); sound.pop(p); return; } case 'wshock': shockWater(num('i'), from); return; case 'wstir': { const c = world.ruin.dead.find((q) => Math.hypot(q.x - num('x'), q.z - num('z')) < 0.5); if (c) c.gone = true; return; }
+    case 'wdrop': { const g = guns.find((q) => q.id === m.gun); if (g && drop_.state === 'none') { drop_.start(g, num('x'), num('y'), num('z'), !!m.sky); sound.chopper(); say('มีคนทิ้งอาวุธลงมา! ตามควันแดงไป', 3.4); } return; }
+    case 'wtell': { say(m.text as string, num('s')); const near = zs.filter(living).sort((a, b) => a.far - b.far).slice(0, 7).map((z) => new THREE.Vector3(z.x, z.y + 1.5, z.z)); if (m.snd === 'chime') sound.chime(); else if (m.snd === 'alarm') sound.alarm(); else if (m.snd === 'hum') sound.chorus(near, false); else if (m.snd === 'scream') { sound.chorus(near, true); shake = Math.max(shake, 0.6); } else if (m.snd === 'roar' && boss) sound.roar(v1.set(boss.x, boss.y + 2, boss.z)); return; }
+  }
+};
+const spotList = () => { const q = world.spots; return [q.office, ...q.fuse, q.generator, q.panel, q.train].map((p) => p.toArray()); };
+/** The leader's city decides where things are, down to the last metre. */
+function placeSpots(l: number[][]) { const q = world.spots; [q.office, ...q.fuse, q.generator, q.panel, q.train].forEach((p, i) => l[i] && p.fromArray(l[i])); mission.sync(); mission.place(); }
+/** Everybody in at once, side by side. */
+function begin() { if (started) return; ledBefore = net.leads; seats(); enter(); const k = net.room!.seats.findIndex((q) => q.id === net.me), a = k * 0.8; if (k > 0) { P.pos.x += Math.cos(a * 2.6) * (0.7 + k * 0.16); P.pos.z += Math.sin(a * 2.6) * (0.7 + k * 0.16); world.collide(P.pos, 0.34); } if (net.leads) net.send({ t: 'wspots', l: spotList() }); say(`${net.room!.seats.length} คนในคืนนี้`, 3); }
+let drawn = 0; // a hidden or covered window stops drawing, but the leader's night must go on for the others: a worker keeps the clock
+if (asked) { const w = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),40)'], { type: 'text/javascript' }))); let was = 0; w.onmessage = () => { const now = performance.now(); if (now - drawn > 180 && started && !won) for (let left = Math.min(0.3, (now - (was || now - 40)) / 1000); left > 0.001; left -= 0.05) tick(Math.min(0.05, left)); was = now; }; }
+
+// ---------- input ----------
+const keys = new Set<string>(); const stick = { x: 0, y: 0 }; let trigger = false, ads = false, running = false, useKey = false;
+addEventListener('keydown', (e) => { if (!running || frozen || e.repeat) return; keys.add(e.code); if (e.code === 'KeyV') P.third = !P.third; if (e.code === 'KeyR') reload(); if (e.code === 'KeyC') duck(); if (/^Digit[0-9]$/.test(e.code)) { const i = (+e.code[5] + 9) % 10; if (guns[i].owned) { arm(false); swap(i); } else say(`ยังไม่มี${guns[i].label}`, 1.1); } if (e.code === 'KeyQ') arm(!wield); if (e.code === 'KeyF') strike(); if (e.code === 'KeyG') toss(); if (e.code === 'KeyT') { arsenal.throwing = arsenal.throwing === 'frag' ? 'molotov' : 'frag'; say(LABEL[arsenal.throwing], 1); } if (e.code === 'KeyH') patch(); if (e.code === 'KeyX' && arsenal.next()) { say(MELEE[arsenal.melee].label, 1); sound.foley('cloth', 0.6); } if (e.code === 'KeyE') useKey = true; if (e.code === 'Tab') e.preventDefault(); if (e.code === 'Space') { jump(); e.preventDefault(); } });
+addEventListener('keyup', (e) => { keys.delete(e.code); if (e.code === 'KeyE') useKey = false; });
+addEventListener('blur', () => { keys.clear(); trigger = ads = useKey = false; });
+function look(dx: number, dy: number, k: number) { k *= 1 - P.aim * 0.4; P.yaw -= dx * k; P.lookX -= dx * k; P.lookY -= dy * k; if (dy > 0) climb = Math.max(0, climb - dy * k); P.pitch = Math.min(1.35, Math.max(-1.35, P.pitch - dy * k)); }
+function jump() { if (P.crouch) { P.crouch = false; return; } if (P.pos.y <= world.ground(P.pos.x, P.pos.z, P.pos.y) + 0.05 && !P.dead) { P.vy = 4.3; P.slide = 0; sound.foley('gear', 0.5); } }
+/** Crouch; from a sprint it becomes a slide. */
+function duck() { if (P.running && P.sprint > 0.5 && !P.air) { P.slide = 0.72; P.crouch = true; const l = Math.max(0.1, P.speed); P.vel.x *= 7.6 / l; P.vel.z *= 7.6 / l; sound.foley('cloth', 0.9); sound.splash(null, world.wet(P.pos.x, P.pos.z) ? 0.5 : 0); } else P.crouch = !P.crouch; }
+if (!touch) {
+  addEventListener('mousemove', (e) => { if (running && !frozen) look(e.movementX, e.movementY, 0.0021); });
+  addEventListener('mousedown', (e) => { if (!running || frozen) return; if (net.live && !document.pointerLockElement) { renderer.domElement.requestPointerLock()?.catch?.(() => {}); return; } if (e.button === 0) trigger = true; if (e.button === 2) ads = true; });
+  addEventListener('mouseup', (e) => { if (e.button === 0) trigger = false; if (e.button === 2) ads = false; });
+  addEventListener('contextmenu', (e) => e.preventDefault()); addEventListener('wheel', (e) => { if (running) cycle(e.deltaY > 0 ? 1 : -1); });
+  document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && running && !frozen) pause(); });
+} else {
+  const pad = $('#pad'), ring = $('#stick'), nub = $('#stick i'); let id = -1, ox = 0, oy = 0; const looks = new Map<number, [number, number]>();
+  pad.addEventListener('pointerdown', (e) => { id = e.pointerId; ox = e.clientX; oy = e.clientY; ring.style.cssText = `display:block;left:${ox}px;top:${oy}px`; pad.setPointerCapture(id); });
+  pad.addEventListener('pointermove', (e) => { if (e.pointerId !== id) return; const dx = e.clientX - ox, dy = e.clientY - oy, l = Math.max(1, Math.hypot(dx, dy) / 50); stick.x = dx / 50 / l; stick.y = dy / 50 / l; nub.style.transform = `translate(${stick.x * 45}px,${stick.y * 45}px)`; });
+  const up = (e: PointerEvent) => { if (e.pointerId !== id) return; id = -1; stick.x = stick.y = 0; ring.style.display = 'none'; nub.style.transform = ''; }; pad.addEventListener('pointerup', up); pad.addEventListener('pointercancel', up);
+  const drag = (el: HTMLElement) => { el.addEventListener('pointerdown', (e) => { looks.set(e.pointerId, [e.clientX, e.clientY]); el.setPointerCapture(e.pointerId); }); el.addEventListener('pointermove', (e) => { const l = looks.get(e.pointerId); if (l) { look(e.clientX - l[0], e.clientY - l[1], 0.0062); l[0] = e.clientX; l[1] = e.clientY; } }); for (const k of ['pointerup', 'pointercancel'] as const) el.addEventListener(k, (e) => looks.delete(e.pointerId)); };
+  drag(renderer.domElement); drag($('#bf')); $('#bf').addEventListener('pointerdown', () => (trigger = true)); for (const k of ['pointerup', 'pointercancel']) $('#bf').addEventListener(k, () => (trigger = false));
+  $('#bj').onpointerdown = jump; $('#bp').onclick = () => { if (running) pause(); }; document.addEventListener('visibilitychange', () => { if (document.hidden && running) pause(); }); $('#br').onpointerdown = reload; $('#bw').onpointerdown = () => cycle(1); $('#bm').onpointerdown = strike; $('#bg').onpointerdown = toss; $('#bh').onpointerdown = patch; $('#bv').onpointerdown = () => (P.third = !P.third); $('#bc').onpointerdown = duck; $('#ba').onpointerdown = () => (ads = !ads); $('#be').onpointerdown = () => (useKey = true); $('#be').onpointerup = $('#be').onpointercancel = () => (useKey = false);
+}
+
+// ---------- menu ----------
+const menu = $('#menu'), go = $<HTMLButtonElement>('#go'), capEl = $<HTMLInputElement>('#cap');
+const choice = (id: string, value: string, on: (v: string) => void) => { for (const r of document.querySelectorAll<HTMLInputElement>(`#${id} input`)) { r.checked = r.value === value; r.onchange = () => on(r.value); } };
+choice('mode', mode, (v) => { mode = v; localStorage.setItem('kd.mode', v); }); choice('q', high ? 'high' : 'low', (v) => { localStorage.setItem('kd.q', v); localStorage.removeItem('kd.n'); location.search = ''; });
+capEl.value = String(cap); $('#capv').textContent = String(cap); capEl.oninput = () => { cap = +capEl.value; $('#capv').textContent = capEl.value; localStorage.setItem('kd.n', capEl.value); };
+const lum = $<HTMLInputElement>('#lum'), glare = () => { renderer.toneMappingExposure = 1.4 * (+lum.value / 100); $('#lumv').textContent = lum.value + '%'; }; lum.value = store('lum', '100'); glare(); lum.oninput = () => { glare(); localStorage.setItem('kd.lum', lum.value); };
+const tabs = [...document.querySelectorAll<HTMLButtonElement>('nav button')], openPanel = (id: string | null) => { for (const b of tabs) { const on = b.dataset.p === id && b.getAttribute('aria-expanded') !== 'true'; b.setAttribute('aria-expanded', String(on)); $<HTMLElement>('#' + b.dataset.p).hidden = !on; } document.body.classList.toggle('reading', tabs.some((b) => b.getAttribute('aria-expanded') === 'true')); }; for (const b of tabs) b.onclick = () => openPanel(b.dataset.p!);
+function pick(id: HeroId) { heroId = id; hero = stage.cast[id]; if (started) stage.show(false, id); localStorage.setItem('kd.hero', id); $('#who b').textContent = HEROES[id].name; $('#who span').textContent = HEROES[id].perk; void handsOf(id); if (net.room) tellMe(); }
+{ const box = $('#load'), l = guns.map((g, i) => [g, i] as const).filter(([g]) => KITS[g.id]), show = () => { for (const b of box.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.g === gun.id)); $('#loadout b').textContent = gun.label; $('#loadout span').textContent = KITS[gun.id]!.note; }; for (const [g, i] of l) { const b = document.createElement('button'); b.type = 'button'; b.dataset.g = g.id; b.setAttribute('aria-label', g.label); b.innerHTML = `<img alt="" src="${pictures[i].url}" style="width:${Math.round(34 + pictures[i].w * 0.1)}px">`; b.onclick = () => { if (started) return; gun = g; for (const q of guns) q.model.visible = q === g; localStorage.setItem('kd.gun', g.id); show(); }; box.append(b); } show(); }
+const tune = $<HTMLInputElement>('#mus'), setTune = () => { sound.tuneVolume = +tune.value / 100; $('#musv').textContent = tune.value + '%'; }; tune.value = store('mus', '80'); setTune(); tune.oninput = () => { setTune(); localStorage.setItem('kd.mus', tune.value); };
+const turn = (d: number) => pick(IDS[(IDS.indexOf(heroId) + d + IDS.length) % IDS.length]); { const [a, b] = document.querySelectorAll<HTMLButtonElement>('#who button'); a.onclick = () => turn(-1); b.onclick = () => turn(1); }
+menu.addEventListener('pointerdown', (e) => { if (started || e.target !== menu) return; openPanel(null); const id = stage.under(e.clientX, camera); if (id) pick(id); });
+addEventListener('keydown', (e) => { if (started || (e.target as HTMLElement).tagName === 'INPUT') return; if (e.code === 'ArrowLeft') turn(-1); if (e.code === 'ArrowRight') turn(1); });
+/** Leave the menu; the others stay behind. */
+function enter() { running = started = true; world.weather.start(net.room ? net.room.seed : Math.floor(Math.random() * 1e9)); if (mode !== 'stress') { const k = KITS[gun.id]!; for (const g of guns) g.owned = g === gun; Object.assign(arsenal.bag, k.bag); arsenal.count.medkit = k.medkit; arsenal.count.frag = k.frag; mission.step(0.3, 0, P.pos); const a = mission.ahead(P.pos); P.yaw = Math.atan2(-(a.x - P.pos.x), -(a.z - P.pos.z)); } sound.music('calm'); if (mode === 'stress') { arsenal.endless = true; for (const g of guns) g.owned = true; (Object.keys(MELEE) as MeleeId[]).forEach((k) => arsenal.owned.add(k)); } openPanel(null); stage.show(false, heroId); document.body.classList.remove('pick', 'held'); menu.style.display = 'none'; }
+// ---------- the room, before the match ----------
+const nameEl = $<HTMLInputElement>('#name'), codeEl = $<HTMLInputElement>('#code'); nameEl.value = localStorage.getItem('kd.name') ?? ''; const goRoom = (r: string) => { localStorage.setItem('kd.name', nameEl.value.trim()); location.search = '?room=' + r; };
+$('#mk').onclick = () => goRoom('new'); $('#qk').onclick = () => goRoom('quick'); $('#jn').onclick = () => { const c = codeEl.value.trim().toUpperCase(); if (/^[A-Z]{4}$/.test(c)) goRoom(c); else { $('#party-note').textContent = 'รหัสห้องมีตัวอักษร 4 ตัว'; codeEl.focus(); } }; codeEl.onkeydown = (e) => { if (e.key === 'Enter') $('#jn').click(); }; nameEl.onchange = () => { localStorage.setItem('kd.name', nameEl.value.trim()); tellMe(); };
+let ready = false; const tellMe = () => { if (net.room && !net.live) net.send({ t: 'me', hero: heroId, name: nameEl.value.trim(), ready }); };
+function drawParty() {
+  const q = net.room, box = $('#party'); if (!q || started) { if (!started) box.hidden = true; return; } box.hidden = false; stage.title = false; $('#party-code').textContent = q.code; const l = $('#party-list'); l.textContent = ''; for (const s of q.seats) { const e = document.createElement('li'); e.className = s.away ? 'away' : ''; const b = document.createElement('b'), i = document.createElement('span'); b.textContent = s.name; i.textContent = `${HEROES[s.hero as HeroId]?.name ?? ''}${s.id === q.leader ? '  หัวหน้าห้อง' : s.ready ? '  พร้อม' : ''}`; e.append(b, i); l.append(e); }
+  const n = q.seats.length; $('#party-hard').textContent = n < 2 ? 'ส่งรหัสหรือลิงก์ให้เพื่อน เล่นได้สูงสุด 8 คน' : `${n} คน ซอมบี้แห่มาเร็วขึ้น ${25 * (n - 1)}% อีเวนต์ถี่ขึ้น ${28 * (n - 1)}%`; go.textContent = net.live ? 'กลับเข้าเกม' : net.leads ? 'เริ่มเกม' : ready ? 'รอหัวหน้าห้อง' : 'พร้อม'; $('#lead').textContent = '';
+}
+$('#copy').onclick = () => { void navigator.clipboard?.writeText(`${location.origin}${location.pathname}?room=${net.room?.code ?? ''}`).then(() => { $('#copy').textContent = 'คัดลอกแล้ว'; setTimeout(() => ($('#copy').textContent = 'คัดลอกลิงก์'), 1500); }); }; $('#quit').onclick = () => { net.leave(); location.href = location.pathname; };
+if (net.lost) $('#lead').textContent = net.lost + ' เล่นคนเดียวหรือเข้าห้องอื่นได้'; else if (net.room?.started) $('#lead').textContent = 'เกมกำลังเล่นอยู่ กดเพื่อกลับเข้าไป';
+go.onclick = () => {
+  if (won) { if (net.room) { net.leave(); location.href = location.pathname; } else location.reload(); return; } sound.unlock(); sound.mute(false);
+  if (frozen) { frozen = false; document.body.classList.remove('held'); menu.style.display = 'none'; if (!touch) renderer.domElement.requestPointerLock()?.catch?.(() => {}); return; }
+  if (net.room && !started) { if (net.live) { begin(); return; } if (net.leads) net.send({ t: 'start' }); else { ready = !ready; tellMe(); } if (touch) void document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {}); return; } enter(); if (!touch) renderer.domElement.requestPointerLock()?.catch?.(() => {}); else void document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).then(() => (window.screen.orientation as unknown as { lock?: (o: string) => Promise<void> }).lock?.('landscape')).catch(() => {}); };
+function pause() { if (net.live && !won) { frozen = true; trigger = ads = false; keys.clear(); stick.x = stick.y = 0; document.body.classList.add('held'); menu.style.display = ''; $('#lead').textContent = `เกมยังเดินอยู่ เพื่อนรออยู่ ภารกิจ ${Math.min(5, mission.stage + 1)} จาก 5`; go.textContent = 'กลับเข้าเกม'; return; } running = false; trigger = false; keys.clear(); sound.mute(true); document.body.classList.add('held'); menu.style.display = ''; $('#lead').textContent = `หยุดอยู่ที่ภารกิจ ${Math.min(5, mission.stage + 1)} จาก 5 ฆ่าไป ${kills} ตัว มีเงิน ฿${money.toLocaleString()}`; go.textContent = 'เล่นต่อ'; }
+/** Who did what, best first. */
+function scores() { const l = [{ name: (net.seat(net.me)?.name ?? '') + ' (คุณ)', kills, money }, ...[...mates.values()].map((m) => ({ name: m.name, kills: m.kills, money: m.money }))].sort((a, b) => b.money - a.money); const e = $('#party-list'); e.textContent = ''; $('#party').hidden = false; $('#party').classList.add('over'); for (const q of l) { const i = document.createElement('li'), b = document.createElement('b'), s = document.createElement('span'); b.textContent = q.name; s.textContent = `฿${q.money.toLocaleString()}  ฆ่า ${q.kills}`; i.append(b, s); e.append(i); } }
+function finish() { if (net.live) setTimeout(scores, 700); running = false; document.exitPointerLock?.(); document.body.classList.add('held'); menu.style.display = ''; $('#lead').textContent = `รอดแล้ว ฆ่าไป ${kills} ตัว ได้เงิน ฿${money.toLocaleString()} ฆ่าต่อเนื่องสูงสุด ${bestCombo} ระเบิดแกน ${pops} ลูก`; go.textContent = net.room ? 'กลับหน้าแรก' : 'เล่นใหม่'; }
+
+// ---------- loop ----------
+const el = { hurt: $('#hurt'), prompt: $('#prompt'), hit: $('#hitm') }, screen = new Hud(world, mission, guns, pictures);
+const cross = $('#cross'); const ticks = [[-1, 0], [1, 0], [0, -1], [0, 1]].map(([x, y]) => { const i = document.createElement('i'); i.style.width = x ? '8px' : '1.5px'; i.style.height = y ? '8px' : '1.5px'; cross.append(i); return { i, x, y }; });
+let time = 0, last = 0, perfT = 0; const frames: number[] = []; let cpu = 0, info = { calls: 0, tris: 0 };
+const fwd = new THREE.Vector3(), eye = new THREE.Vector3(), camPos = new THREE.Vector3(), head = new THREE.Vector3();
+
+/** Come back somewhere else every time: on the way to the goal, away from the dead, never where you fell. */
+function reborn() {
+  const fell = P.pos.clone(), ring = mission.defending ? world.spots.generator : null; let best: THREE.Vector3 | null = null, top = -1; const goal = mission.target(P.pos), l = START.filter((p) => Math.hypot(p[0] - goal.x, p[2] - goal.z) < 150); for (let i = 0; i < 60; i++) { let q = world.space.spot(ring ? 4 : 16, ring ? 26 : 62, v1); if (!ring && l.length && i % 2) { const p = pickOne(l as (readonly [number, number, number])[]); q = v1.set(p[0], p[1], p[2]); world.collide(q, 0.4); } if (!q || q.y < WATER || !world.space.reachable(q.x, q.z, q.y) || (ring && Math.hypot(q.x - ring.x, q.z - ring.z) > 28)) continue; const far = Math.min(40, q.distanceTo(fell)), foe = zs.reduce((m, z) => (living(z) && Math.abs(z.y - q.y) < 3 ? Math.min(m, Math.hypot(z.x - q.x, z.z - q.z)) : m), 20), s = far + foe * 2 + Math.random() * 14; if (s > top) { top = s; best = q.clone(); } }
+  P.pos.copy(best ?? P.safe); P.vel.set(0, 0, 0); P.vy = 0; world.collide(P.pos, 0.34); mission.sync(); mission.step(0.3, time, P.pos); const a = mission.ahead(P.pos); P.yaw = Math.atan2(-(a.x - P.pos.x), -(a.z - P.pos.z)); P.pitch = 0; if (!net.live) frenzy = 0;
+}
+function stepPlayer(dt: number) {
+  if (P.dead) { P.dead = Math.max(0, P.dead - dt); if (!P.dead) { P.hp = 100; P.stamina = 100; reborn(); if (net.guest) net.send({ t: 'clear', x: P.pos.x, z: P.pos.z }); else for (let i = zs.length - 1; i >= 0; i--) if (living(zs[i]) && Math.hypot(zs[i].x - P.pos.x, zs[i].z - P.pos.z) < 14) zs.splice(i, 1); } }
+  const ix = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0) + stick.x, iz = (keys.has('KeyS') ? 1 : 0) - (keys.has('KeyW') ? 1 : 0) + stick.y, l = Math.max(1, Math.hypot(ix, iz));
+  const wet = world.wet(P.pos.x, P.pos.z) && P.pos.y < WATER, run = (keys.has('ShiftLeft') || Math.hypot(stick.x, stick.y) > 0.97) && iz < 0 && !ads && !trigger && P.slide <= 0 && (P.running ? P.stamina > 1 : P.stamina > 14); if (run && P.crouch) P.crouch = false; P.running = run && P.speed > 2; P.stamina = Math.min(100, Math.max(0, P.stamina + dt * (P.running ? -11 : P.speed < 0.5 ? 26 : 17))); const sp = P.dead ? 0 : (run ? 5.8 : P.crouch ? 1.9 : 3.7) * (wet ? 0.8 : 1) * (ads ? 0.6 : 1) * gun.speed * (perk().speed ?? 1);
+  const s = Math.sin(P.yaw), c = Math.cos(P.yaw), tx = ((ix * c + iz * s) / l) * sp, tz = ((iz * c - ix * s) / l) * sp, k = P.slide > 0 ? dt * 1.6 : P.air ? dt * 3 : Math.min(1, dt * (l > 0 && (ix || iz) ? 9 : 12)); P.slide = Math.max(0, P.slide - dt); if (P.slide > 0 && wet && Math.random() < dt * 40) fx.splash(v1.set(P.pos.x + P.vel.x * 0.08, WATER, P.pos.z + P.vel.z * 0.08), 3); P.sprint += ((P.running && reloading <= 0 && !P.air ? 1 : 0) - P.sprint) * Math.min(1, dt * (P.running ? 7 : 13)); P.low += ((P.crouch ? 1 : 0) - P.low) * Math.min(1, dt * 9); P.vel.x += (tx - P.vel.x) * k; P.vel.z += (tz - P.vel.z) * k;
+  const y = P.pos.y; for (let q = Math.max(1, Math.ceil((Math.hypot(P.vel.x, P.vel.z) * dt) / 0.12)), i = 0; i < q; i++) { P.pos.x += (P.vel.x * dt) / q; P.pos.z += (P.vel.z * dt) / q; world.collide(P.pos, 0.32); } /* short steps, so no wall is ever jumped over on a slow frame */
+  const g = world.ground(P.pos.x, P.pos.z, P.pos.y), fell = P.vy, was = P.air; P.vy -= 12 * dt; P.pos.y = y + P.vy * dt; if (P.pos.y <= g) { if (P.vy < -3 && wet) { fx.splash(v1.set(P.pos.x, WATER, P.pos.z), 10); sound.splash(null, 0.3); } P.pos.y = P.vy > 0 ? P.pos.y : Math.min(g, P.pos.y + dt * (5 + P.speed)); P.vy = Math.max(0, P.vy); if (g - P.pos.y > 0.3) P.pos.y = g - 0.3; }
+  if (!was && P.vy <= 0 && P.pos.y > g && P.pos.y - g < 0.5) { P.pos.y = g; P.vy = 0; } P.air = P.pos.y > g + 0.06; // hold to the steps going down
+  if (was && !P.air) { const drop = fell < 0 ? (fell * fell) / 24 : 0; if (drop > 2.4) { /* a storey hurts badly, from the station to the street kills */ sound.bodyfall(P.pos, wet, 6); daze = Math.max(daze, Math.min(1, drop / 6)); hurt((drop - 2.4) * (wet ? 27 : 31), true); if (P.dead) say('ตกจากที่สูง กลับมาใน 5 วินาที', 4.5); else say('ตกจากที่สูง', 1.6); } view.land(-fell); shake = Math.max(shake, Math.min(0.35, -fell * 0.05)); sound.step(wet, 1); }
+  P.speed = Math.hypot(P.vel.x, P.vel.z); if (!P.air && P.slide <= 0) { const stride = P.running ? 2.05 : P.crouch ? 1.1 : 1.45; P.bob += (P.speed * dt * Math.PI) / stride; if ((P.step += P.speed * dt) > stride) { P.step = 0; sound.step(wet, P.running ? 1 : P.crouch ? 0 : 0.45); if (wet) { fx.ripple(P.pos.x, P.pos.z, 1); if (P.running) fx.splash(v1.set(P.pos.x, WATER, P.pos.z), 3); } } }
+  { const top = 45; if (P.hp > 0 && P.hp < top && time - P.hurtAt > 4.5) P.hp = Math.min(top, P.hp + dt * 12 * (perk().heal ?? 1)); } // breath comes back on its own, blood does not: that takes a medkit
+  // Weapon timers
+  if (brassLater && (brassLater.t -= dt) < 0) { brassLater.go(); brassLater = null; }
+  heat = Math.max(0, heat - dt * 0.16); if (heat > 0.4 && !trigger && !P.third && Math.random() < dt * 26 * heat) fx.wisp(gun.muzzle.getWorldPosition(v1), heat); daze = Math.max(0, daze - dt * 0.42); stepLitter(dt);
+  cool -= dt; if (reloading > 0) reloading -= dt; bloomSpread = Math.max(0, bloomSpread - dt * 0.05);
+  const kp = Math.min(kickPitch, kickPitch * dt * 24 + 0.0001); P.pitch = Math.min(1.35, P.pitch + kp); kickPitch -= kp; if (cool < -0.03 && climb > 0) { const d = climb * (1 - Math.exp(-dt * 7)); P.pitch -= d; climb -= d; } { const to = ads && !P.dead && !wield && !swing.busy && healT <= 0 ? 1 : 0, v = view.aimSpeed(gun) * 0.42; P.aim = to ? Math.min(1, P.aim + dt * v) : Math.max(0, P.aim - dt * v * 1.15); }
+  { const m = !wield && !P.dead && running, spin = m && gun.id === 'minigun' && trigger && gun.ammo > 0; spool += ((spin ? 1 : 0) - spool) * Math.min(1, dt * (spin ? 4.5 : 1.8)); const g = guns[8]; if (spool > 0.01) g.pump_!.rotation.z += dt * 38 * spool; if (m && gun.id === 'saw' && gun.ammo > 0) { sound.motor('saw', trigger ? 1 : 0.06); view.rumble(trigger ? 0.75 : 0.16); if (trigger && Math.random() < dt * 14) fx.particle(gun.grip.getWorldPosition(v1), 0, 0.5, 0, 0.2, 0.2, 0.22, 0.16, 0.08, 0.9, -0.2, 1, 4, 1.5); } else sound.motor(m && gun.id === 'minigun' && spool > 0.03 ? 'spin' : null, spool); }
+  if (trigger) { if (wield) strike(); else { fire(); if (!gun.auto && !touch) trigger = false; } }
+  if (touch && running && !frozen && !trigger && !wield && cool <= 0 && reloading <= 0) { camera.getWorldDirection(aimDir); const h = cast(camera.position.clone(), aimDir.clone()); if (h.z && h.dist < Math.min(24, gun.range)) fire(); }
+}
+
+
+/** Before the match: the survivors in the flooded road. */
+function stepMenu(dt: number) { hand.visible = false; stage.frame(dt, time, camera, torch, heroId, (x, z) => world.ground(x, z, 1), gun); camPos.copy(camera.position); if (Math.random() < dt * 0.7) { const p = stage.cast[IDS[Math.floor(Math.random() * 4)]].root.position; fx.ripple(p.x, p.z, 1); } }
+let boom = 1.6, cover = 0, inTp = false, leap = 0; const aimAt = new THREE.Vector3(), tpUp = new THREE.Vector3(0, 1, 0), tpM = new THREE.Matrix4();
+function stepCamera(dt: number) {
+  P.view += ((P.third ? 1 : 0) - P.view) * Math.min(1, dt * 9); if (Math.abs(P.view - +P.third) < 0.004) P.view = +P.third;
+  shake = Math.max(0, shake - dt * 1.7); const sh = shake * shake * 0.075, n1 = Math.sin(time * 61) + Math.sin(time * 37.7 + 1), n2 = Math.sin(time * 53 + 2) + Math.sin(time * 41.3), drop = P.dead ? 1.15 : 0;
+  const gait = Math.min(1, P.speed / 4) * (P.air ? 0 : 1) * (1 - P.aim * 0.7), tall = 1.66 - P.low * 0.56 - (P.slide > 0 ? 0.16 : 0);
+  camera.rotation.set(P.pitch + view.cam.pitch + n1 * sh * 0.5 + Math.sin(P.bob * 2) * 0.0016 * gait * (1 + P.sprint * 1.6), P.yaw + view.cam.yaw + n2 * sh * 0.5 + Math.sin(P.bob) * 0.0016 * gait * (1 + P.sprint), P.dead ? 0.5 : view.cam.roll + Math.sin(P.bob) * (0.0028 + 0.0065 * P.sprint) * gait + n2 * sh * 0.25);
+  eye.set(P.pos.x, P.pos.y + tall - drop + (Math.abs(Math.sin(P.bob)) - 0.5) * (0.026 + 0.03 * P.sprint) * gait * (1 - P.view) - Math.max(0, view.back.x) * 0.004, P.pos.z);
+  camera.getWorldDirection(fwd); right.set(1, 0, 0).applyQuaternion(camera.quaternion); camPos.copy(eye);
+  if (P.view > 0) { // over the right shoulder, wide; pulled in at once by a wall, let out slowly, and never through a corner
+    const az = P.aim * P.aim * (3 - 2 * P.aim), back = 1.22 + P.sprint * 0.08 - az * 0.42, side = 0.5 - az * 0.07; v2.copy(right).multiplyScalar(side).addScaledVector(fwd, -back); v2.y += 0.07 - az * 0.05; const len = v2.length(); v2.divideScalar(len); let free = len; up.crossVectors(right, v2).normalize();
+    for (const [a, b] of [[0, 0], [0.2, 0], [-0.2, 0], [0, 0.18], [0, -0.18]]) { ray.origin.copy(eye).addScaledVector(right, a * 0.4).addScaledVector(up, b * 0.4); ray.direction.copy(v2).multiplyScalar(len).addScaledVector(right, a * 0.6).addScaledVector(up, b * 0.6).normalize(); free = Math.min(free, world.trace(ray, len + 0.3) - 0.24); }
+    free = Math.max(0.3, free); boom = free < boom ? free : boom + (free - boom) * Math.min(1, dt * 3.5); camPos.addScaledVector(v2, boom * P.view); camPos.y = Math.max(camPos.y, WATER + 0.25, world.ground(camPos.x, camPos.z, P.pos.y + 0.3) + 0.2);
+  } else boom = 1.6;
+  camera.position.copy(camPos); const zoomed = P.aim * P.aim * (3 - 2 * P.aim), fov = 72 - P.view * 6 - zoomed * gun.zoom + P.sprint * 5 + (P.slide > 0 ? 4 : 0) + Math.max(0, view.back.x) * 9 * gun.kick * 10; if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = fov; camera.updateProjectionMatrix(); } camera.updateMatrixWorld(true);
+
+  // Gun: on the camera in first person, in the hands in third person.
+  const tp = P.view > 0.5; hero.root.visible = tp && !P.dead; hand.visible = !P.dead;
+  const s0 = Math.sin(P.yaw), c0 = Math.cos(P.yaw), strafe = Math.max(-1, Math.min(1, (P.vel.x * c0 - P.vel.z * s0) / 4)); view.update(dt, tp ? spare : hand, gun, guns, { dyaw: P.lookX, dpitch: P.lookY, aim: P.aim, stamina: P.stamina, speed: P.air ? 0 : P.speed, strafe, bob: P.bob, sprint: P.sprint, slide: P.slide > 0 ? 1 : 0, crouch: P.low, air: P.air, cool, time }, FP); P.lookX = P.lookY = 0; recoil = Math.min(1.6, view.back.x * 14); const r = reloading > 0 && view.rel ? Math.sin(Math.min(1, view.rel.t / view.rel.len) * Math.PI) : 0;
+  const blow = swing.update(dt, wield ? arsenal.melee : null, { x: view.lag.x, y: view.lag.y, bob: P.bob, speed: P.speed }); if (blow) { if (swing.lob) release(); else land(); }
+  cover += ((swing.busy || wield || healT > 0 ? 1 : 0) - cover) * Math.min(1, dt * 13); if (tp !== inTp) { inTp = tp; swing.group.removeFromParent(); (tp ? scene : camera).add(swing.group); onLayer(swing.group, tp ? 0 : 1); swing.fist.visible = !tp; swing.group.scale.setScalar(tp ? 1 : FP); gunFill.intensity = tp ? 1.1 : 0.8; gunFill.distance = tp ? 5 : 3.4; /* just enough on the back to read the silhouette */ }
+  if (!tp) {
+    if (hand.parent !== camera) { camera.add(hand); onLayer(hand, 1); hand.scale.setScalar(FP); for (const g of guns) g.hands[1].visible = true; }
+    hand.position.y -= cover * 0.34; hand.rotation.x -= cover * 0.5; hand.visible = !P.dead && cover < 0.97;
+  } else {
+    if (hand.parent !== scene) { scene.add(hand); onLayer(hand, 0); hand.scale.setScalar(1); } for (const h of [...gun.hands, gun.grab]) h.visible = false;
+    hero.root.visible = !P.dead && boom > 0.55; leap += ((P.air ? 1 : 0) - leap) * Math.min(1, dt * 9); hero.pose(dt, P.pos, P.yaw, P.pitch, P.vel, P.speed, Math.min(1, P.low + (P.slide > 0 ? 0.4 : 0)), leap, { gun: gun.id, aim: P.aim, sprint: P.sprint * (1 - cover), twist: swing.busy && !swing.lob ? -swing.group.position.x * 2.1 + 0.25 : 0 }); hero.bone('neck').getWorldPosition(v1);
+    // the stock sits in the shoulder and the barrel points at what the crosshair covers
+    const run = P.sprint, s1 = Math.sin(P.bob) * Math.min(1, P.speed / 4); sink += ((P.aim > 0.3 || trigger || cool > 0 || r > 0 ? 0 : 1) - sink) * Math.min(1, dt * (P.aim > 0.3 || trigger ? 16 : 1.6)); hero.mount(hand, gun.id, fwd, right, { aim: P.aim, back: Math.min(1.4, recoil), run, busy: r }); hand.position.y -= s1 * 0.008 + cover * 0.32;
+    ray.origin.copy(camera.position).addScaledVector(fwd, boom + 0.4); ray.direction.copy(fwd); aimAt.copy(ray.origin).addScaledVector(fwd, Math.max(3, Math.min(40, world.trace(ray, 40)))); tpM.lookAt(hand.position, aimAt, tpUp); hand.quaternion.setFromRotationMatrix(tpM); hand.rotateX(recoil * 0.07 - r * 0.45 - sink * 0.16 - run * 0.55 - cover * 0.8 + view.sway.x); hand.rotateY(run * 0.6 + view.sway.y); hand.rotateZ(view.sway.z); hand.updateMatrixWorld(true); hand.visible = cover < 0.6 && hero.root.visible;
+    if (swing.group.visible) { const g = swing.group, lp = g.position.clone(), lq = g.quaternion.clone(); quat.setFromEuler(eul.set(P.pitch * 0.5, P.yaw, 0)); g.position.set(lp.x * 1.25 + 0.03, lp.y + 0.1, lp.z * 0.86).applyQuaternion(quat).add(v1); g.quaternion.copy(quat).multiply(lq); g.updateMatrixWorld(true); hero.wield(g, swing.second, v2.copy(v1).addScaledVector(right, -0.17).addScaledVector(fwd, 0.3).setY(v1.y - 0.2).clone()); g.visible = hero.root.visible; }
+    else hero.grasp(hand, gun.id, gun.grip, gun.fore, r > 0.25 && gun.id !== 'pistol' ? v2.copy(hand.position).addScaledVector(up.set(0, 1, 0), -0.12 - r * 0.12).addScaledVector(right, -0.05).clone() : null);
+  }
+  if (!tp) arms.bend(camera, swing.busy ? swing.group.position.x : 0);
+  torch.position.copy(eye).addScaledVector(right, 0.18).addScaledVector(fwd, P.view > 0.5 ? 1.25 : 1.05); torch.position.y -= 0.05;
+  ray.origin.copy(eye); ray.direction.copy(fwd); let close = 0.9 + world.trace(ray, 9) * 0.75; for (const z of zs) if (living(z)) { const dx = z.x - eye.x, dz = z.z - eye.z, d = Math.hypot(dx, dz); if (dx * fwd.x + dz * fwd.z > 0.86 * d) close = Math.min(close, d); } for (const m of mates.values()) { const dx = m.pos.x - eye.x, dz = m.pos.z - eye.z, d = Math.hypot(dx, dz); if (dx * fwd.x + dz * fwd.z > 0.9 * d) close = Math.min(close, Math.max(0.6, d * 0.7)); }
+  torch.intensity += (58 * Math.min(1, Math.max(0.15, (close - 0.4) / 8)) - torch.intensity) * Math.min(1, dt * 10); // eyes adapt when something fills the beam
+  torch.target.position.copy(eye).addScaledVector(fwd, 12); world.beam(torch.position, fwd, torch.intensity / 40);
+  star.quaternion.copy(camera.quaternion); flashAge += dt; flame.age.value = Math.min(1, flashAge / 0.05); if (flashAge > 0.052) flame.k.value = 0; else if (flashAge > 0.018) flame.k.value *= 0.5; flashTex.visible = flame.k.value > 0; muzzleLight.intensity *= Math.exp(-dt * 38);
+}
+
+// Soft contact shadow under everyone nearby, so nobody floats.
+const blobs = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.15, 1.15).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5, vertexShader: 'varying vec2 u; void main(){ u=uv*2.-1.; gl_Position=projectionMatrix*viewMatrix*instanceMatrix*vec4(position,1.); }', fragmentShader: 'varying vec2 u; void main(){ float r=dot(u,u); gl_FragColor=vec4(0.,0.,0.,.62*pow(max(0.,1.-r),1.6)); }' }), 64); blobs.frustumCulled = false; blobs.layers.set(1); blobs.count = 0; scene.add(blobs);
+const blobM = new THREE.Matrix4();
+function drawHorde(dt: number) {
+  let nb = 0; const blob = (x: number, y: number, z: number, s: number) => { const g = world.ground(x, z, y + 0.3); if (nb < 64 && g > WATER && y - g < 0.8) blobs.setMatrixAt(nb++, blobM.makeScale(s, 1, s).setPosition(x, g + 0.015, z)); }; if (P.third) blob(hero.root.position.x, hero.root.position.y, hero.root.position.z, 1); for (const m of mates.values()) blob(m.pos.x, m.pos.y, m.pos.z, 1); if (ally.on) blob(ally.pos.x, ally.pos.y, ally.pos.z, 1);
+  model.begin(); const near = high ? 6 : 0, mid = high ? 16 : 7; let l0 = 14, l1 = high ? 60 : 16; camera.getWorldDirection(fwd);
+  for (const z of zs) z.far = Math.hypot(z.x - camPos.x, z.z - camPos.z);
+  for (const z of [...zs].sort((a, b) => a.far - b.far)) {
+    if (z.far < 26 && !z.rag && z.state !== 'wire' && z.state !== 'swim') blob(z.x, z.y, z.z, z.scale * z.girth);
+    if (z.state === 'swim') { z.vis = false; continue; } const dx = z.x - camPos.x, dz = z.z - camPos.z, d = z.far; z.vis = d < 3 || dx * fwd.x + dz * fwd.z > -1.5; if (!z.vis || d > 62) continue; if (P.view > 0.5 && (d < 0.9 || (dx * fwd.x + dz * fwd.z < boom - 0.3 && Math.abs(dx * fwd.z - dz * fwd.x) < 0.8))) continue; // nobody stands between the lens and the survivor
+    if (!z.rag && d < (high ? 20 : 9) && z.state !== 'wire') { const sees = z.state === 'chase' || z.state === 'attack' || z.state === 'rise', at = sees ? wrap(Math.atan2(P.pos.x - z.x, P.pos.z - z.z) - z.yaw) : 0; z.row = bodies.live(z.pose, z.row, z.clip, dt, at, sees ? z.spin : 0, time, !sees || z.clip === 'crawl', z.state === 'chase' && !crawling(z) && d < 11 ? Math.min(1, (11 - d) / 4) : 0); }
+    const lvl = d < near && l0-- > 0 ? 0 : d < mid && l1-- > 0 ? 1 : 2; model.add(z.skin, lvl, z.m, z.row, z.mask, z.tint, z.glow, z.blood, z.dye);
+  }
+  for (const c of world.ruin.dead) { if (c.gone) continue; const dx = c.x - camPos.x, dz = c.z - camPos.z, d = Math.hypot(dx, dz); if (d > (high ? 48 : 26) || Math.abs(c.y - camPos.y) > 9 || (d > 3 && dx * fwd.x + dz * fwd.z < -1.5) || !model.has(c.skin)) continue; model.add(c.skin, high && d < 5 ? 0 : d < (high ? 16 : 5) ? 1 : 2, c.m, c.row, c.mask, c.tint, -1, c.blood, c.dye); }
+  if (ghost.on && model.has('student')) model.add('student', high ? 0 : 1, ghost.m, model.frame('i_zombie', time * 0.35, true), 32, 0.55, -1, 0.75, [0.42, 0.4, 0.36, 0.9]);
+  model.end(); blobs.count = nb; blobs.instanceMatrix.needsUpdate = true;
+}
+
+function hud(dt: number) {
+  const it = running && !P.dead ? interact() : null; el.prompt.style.display = it ? 'flex' : 'none'; document.body.classList.toggle('can', !!it); if (it && el.prompt.dataset.k !== it.text) { el.prompt.dataset.k = it.text; el.prompt.innerHTML = (touch ? '' : '<kbd>E</kbd>') + it.text; }
+  if (it && useKey) { if (it.hold) { use += dt / 1.6; if (use >= 1) { use = 0; useKey = false; it.run(); } } else { useKey = false; it.run(); } } else use = 0; document.body.style.setProperty('--use', String(use));
+  if ((comboT -= dt) < 0) combo = 0; el.hurt.style.opacity = String(Math.max(0, 0.9 - (time - P.hurtAt) * 1.4) * 0.8 + (P.hp < 35 ? 0.3 : 0));
+  const tags: [string, string][] = []; if (P.dead) tags.push([`กลับมาใน ${Math.ceil(P.dead)}`, 'bad']); else { if (P.hp < 35) tags.push(['บาดเจ็บหนัก', 'bad']); else if (P.hp < 100 && time - P.hurtAt > 4.5) tags.push(['กำลังฟื้นตัว', 'good']); if (clouds.some((c) => c.p.distanceTo(P.pos) < 3.2)) tags.push(['โดนแก๊สพิษ', 'bad']); if (world.wet(P.pos.x, P.pos.z) && P.pos.y < WATER) tags.push(['ลุยน้ำ ช้าลง 20%', '']); if (P.slide > 0) tags.push(['สไลด์', '']); else if (P.crouch) tags.push(['ย่อตัว', '']); if (P.stamina < 14) tags.push(['เหนื่อย วิ่งไม่ได้', 'bad']); if (heat > 0.55) tags.push(['ลำกล้องร้อน', '']); if (daze > 0.2) tags.push(['หูอื้อ', 'bad']); }
+  let perf = ''; if ((mode === 'stress' || params.has('fps')) && (perfT += dt) > 0.5 && frames.length > 5) { perfT = 0; const s = stats(); perf = `${s.fps} เฟรม/วินาที ต่ำสุด ${s.low}`; }
+  screen.update({ dt, time, p: P.pos, yaw: P.yaw, camera, hp: P.hp, stamina: P.stamina, gun, guns, loading: reloading, money, kills, combo, zs: zs.map((z) => ({ x: z.x, y: z.y, z: z.z, alive: living(z) || z.state === 'swim', boss: z.kind === 'hunter' || !!z.elite })), tags, boss: boss && living(boss) ? (net.guest ? bossShare : boss.hp / (boss.elite?.max ?? TYPE.hunter.hp)) : -1, bossName: boss?.elite?.name ?? 'ผู้ล่า', loot: arsenal.near(P.pos.x, P.pos.z, 34).map((q) => ({ x: q.x, y: q.y, z: q.z, css: MARK_CSS[markOf(q.kind)] })).concat([...mates.values()].map((m) => ({ x: m.pos.x, y: m.pos.y, z: m.pos.z, css: '#7dffa8' }))), drop: drop_.state === 'none' ? null : drop_.state === 'fall' ? drop_.group.position : drop_.at, hits: P.hits.filter((h) => time - h.t < 1.2), stress: mode === 'stress' ? cap : 0 , perf, list: keys.has('Tab'), spare: arsenal.endless ? -1 : arsenal.spare(gun), wield: wield ? MELEE[arsenal.melee].label : '', kit: { melee: MELEE[arsenal.melee].label, ...arsenal.count, throwing: arsenal.throwing }, healing: healT > 0 ? 1 - healT / 1.7 : 0 });
+  const gap = 5 + (gun.spread + bloomSpread) * 420 * (1 - P.aim * 0.6) + P.speed * 0.8; cross.style.opacity = P.aim > 0.6 && !P.third ? '0' : '1'; for (const t of ticks) t.i.style.transform = `translate(${t.x * gap - (t.x ? 4 : 0.75)}px,${t.y * gap - (t.y ? 4 : 0.75)}px)`;
+  hitT = Math.max(0, hitT - dt * 6); el.hit.style.opacity = String(hitT); el.hit.style.color = hitHot ? '#ffb03a' : '#fff'; if ((sayT -= dt) < 0) sayEl.style.opacity = '0';
+}
+function stats() {
+  const f = frames.slice(-180).sort((a, b) => a - b), avg = f.reduce((a, b) => a + b, 0) / (f.length || 1);
+  return { fps: Math.round(1000 / avg), low: Math.round(1000 / (f[Math.floor(f.length * 0.99)] || 1)), cpuMs: +cpu.toFixed(2), alive: zs.filter(living).length, total: zs.length, levels: [...model.levels], ...info };
+}
+/** Fires, mist, far-off voices: the city going on without anyone. */
+let farT = 6, darkT = 38, dark = 0, stirT = 0; const ghost = { x: 0, y: 0, z: 0, on: false, m: new THREE.Matrix4(), seen: 0 };
+/** The lights fail now and then; whatever stands there in the dark is gone when they come back. */
+function haunt(dt: number) {
+  if (!running || mode === 'stress' || won || P.dead) { world.power = 1; ghost.on = false; return; }
+  if (dark > 0) { dark -= dt; world.power = dark > 0 ? (dark < 0.5 && Math.random() < 0.4 ? 0.7 : 0) : 1; if (dark <= 0) { ghost.on = false; sound.powerUp(); darkT = 40 + Math.random() * 45; } }
+  else if (!mission.defending && (darkT -= dt) < 0) { dark = 3.4 + Math.random() * 2.2; sound.powerDown(); ghost.on = false; for (let i = 0; i < 24 && !ghost.on; i++) { const q = world.space.spot(6, 15, v1); if (!q) break; const dx = q.x - P.pos.x, dz = q.z - P.pos.z, d = Math.hypot(dx, dz); if (Math.abs(q.y - P.pos.y) > 1 || d < 6 || (dx * -Math.sin(P.yaw) + dz * -Math.cos(P.yaw)) / d < 0.8) continue; ray.origin.set(P.pos.x, P.pos.y + 1.5, P.pos.z); ray.direction.set(dx / d, 0, dz / d); if (world.trace(ray, d) < d - 0.3) continue; Object.assign(ghost, { x: q.x, y: q.y, z: q.z, on: true, seen: 0 }); } setTimeout(() => dark > 0 && sound.breath(v1.set(P.pos.x + Math.sin(P.yaw) * 1.6, P.pos.y + 1.5, P.pos.z + Math.cos(P.yaw) * 1.6)), 1500); }
+  else world.power = darkT < 2.2 && Math.sin(time * 41) + Math.sin(time * 17.3) > 0.7 ? 0.15 : 1; // stutters before it goes
+  if (ghost.on) { ghost.m.compose(v1.set(ghost.x, ghost.y, ghost.z), quat.setFromEuler(eul.set(0, Math.atan2(P.pos.x - ghost.x, P.pos.z - ghost.z), 0)), v2.set(1, 1, 1)); if (Math.hypot(P.pos.x - ghost.x, P.pos.z - ghost.z) < 3.5) { ghost.on = false; dark = Math.min(dark, 0.4); } }
+  // some of the bodies are only waiting
+  if ((stirT -= dt) < 0) { stirT = 0.4; for (const c of world.ruin.dead) { if (c.gone || c.still || Math.abs(c.y - P.pos.y) > 1) continue; const d = Math.hypot(c.x - P.pos.x, c.z - P.pos.z); if (d > 3.4 || d < 1 || !model.has(c.skin) || Math.random() > 0.3) continue; stir(c); stirT = 9 + Math.random() * 8; break; } }
+}
+function stir(c: Dead) {
+  const z = spawn(true, 'drowned'); if (!z) return; c.gone = true; if (net.live) net.send({ t: 'wstir', x: c.x, z: c.z }); Object.assign(z, { skin: c.skin, x: c.x, z: c.z, y: c.y, yaw: c.yaw, state: 'wake', clip: 'i_zombie', t: 0, mask: c.mask & 2, tint: c.tint, blood: c.blood, dye: c.dye, scale: 1, girth: 1, core: 45, hp: 100, glow: 1.4, rag: 0, wake: 0, age: 0 }); waken(z, null, { row: c.row, m: c.m }); sound.scream(v1.set(c.x, c.y + 0.3, c.z)); sound.breath(v1);
+}
+function air(dt: number) {
+  haunt(dt);
+  const d = world.ruin.update(dt, time, camPos, started ? P.pos.y : 0, world.inside ? 0 : 1, fx); if (running && Math.random() < dt * 9) sound.crackle(d); if (running) sound.odd(dt, world.inside);
+  if (running && (farT -= dt) < 0) { farT = 5 + Math.random() * 9; const a = Math.random() * 6.28, r = 26 + Math.random() * 16; sound.cry(v1.set(P.pos.x + Math.cos(a) * r, P.pos.y, P.pos.z + Math.sin(a) * r), Math.random() < 0.8 ? 'groan' : 'rage', 0.7 + Math.random() * 0.4); }
+}
+function tick(dt: number) {
+  time += dt; for (const m of mates.values()) m.step(dt, time, camera, m.wield ? matBlade(m) : null, started); if (running) { stepPlayer(dt); direct(dt); stepShells(dt); stepGas(dt); stepThrown(dt); stepBurning(dt); stepLoot(dt); stepEvents(dt); if (mode !== 'stress') mission.step(dt, time, P.pos); if (net.guest) for (let i = zs.length - 1; i >= 0; i--) stepPuppet(zs[i], i, dt); else { for (let i = zs.length - 1; i >= 0; i--) if (zs[i]) stepZombie(zs[i], i, dt); world.space.use(0); } if (net.live) stepNet(dt); for (const s of world.switches) { s.ready = Math.max(0, s.ready - dt); s.lamp.emissiveIntensity = s.ready ? 0.1 : 3 + Math.sin(time * 5) * 1.5; } }
+  if (started) stepCamera(dt); else stepMenu(dt); sound.listen(camPos, P.yaw); world.update(dt, time, camPos, camera); air(dt); gore.update(dt, camPos); arsenal.update(camPos, high ? 36 : 26, time); if (started) mood(dt); fx.update(dt, renderer.domElement.height, camera.fov); alive.clear(); for (const z of zs) alive.add(z); bodies.step(dt, alive); bodies.begin(); drawHorde(dt); bodies.flush(); if (composer) lens.update(camera, torch, muzzleLight, time, P.view > 0.5 ? 0 : P.aim, started ? Math.max(0, 1 - P.hp / 45) : 0, daze, 1 - world.power, world.inside ? 0.25 : world.weather.wet); sound.rain(world.weather.rain, world.inside); hud(dt);
+}
+/** Every other frame redraws the torch's shadow, the ones between redraw the mirror in the flood: never both at once. */
+let beat2 = 0;
+function render() { renderer.info.reset(); beat2 = (beat2 + 1) % (relief > 1 ? 3 : 2); world.turn = beat2; world.mirror = relief < 2; renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = beat2 === 0; if (composer) composer.render(); else renderer.render(scene, camera); info = { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }
+// Keep it smooth on slower machines: draw fewer pixels when frames run long, and give them back when there is room.
+const FULL = renderer.getPixelRatio(); let slowT = 0;
+function pace60(ms: number) { if (ms > 150 || !running) return; slowT += ms; if (slowT < 1200 || frames.length < 60) return; slowT = 0; const l = frames.slice(-60).sort((a, b) => a - b), mid = l[30], now = renderer.getPixelRatio(), next = mid > 21 ? Math.max(FULL * 0.55, now * 0.87) : mid < 17.5 && now < FULL ? Math.min(FULL, now * 1.06) : now; if (Math.abs(next - now) > 0.01) { renderer.setPixelRatio(next); resize(); } else if (mid > 21 && now <= FULL * 0.56 && relief < 2) { relief++; ease(); } }
+/** What goes next when fewer pixels are not enough: soft glow and smooth edges, then the mirror in the water. */
+function ease() { if (bloom) bloom.enabled = relief < 2; if (composer && relief === 1) for (const t of [composer.renderTarget1, composer.renderTarget2]) { t.samples = 0; t.dispose(); } }
+function loop(now: number) {
+  requestAnimationFrame(loop); drawn = performance.now(); const ms = last ? now - last : 16; last = now; if (running && time > 1) { frames.push(ms); if (frames.length > 400) frames.splice(0, 200); } pace60(ms);
+  const t0 = performance.now(); tick(Math.min(0.05, ms / 1000)); render(); cpu += (performance.now() - t0 - cpu) * 0.05;
+}
+onLayer(hand, 1); hand.scale.setScalar(FP);
+/** Draw everything once, hidden or not, so its shapes, pictures and shaders are on the graphics card before play. */
+function warm(root: THREE.Object3D[]) {
+  const was: [THREE.Object3D, boolean, boolean][] = [], seen = (o: THREE.Object3D | null): boolean => !o || (o.visible && seen(o.parent)), lights: [THREE.Object3D, boolean][] = [];
+  scene.traverse((o) => { if ((o as THREE.Light).isLight) lights.push([o, seen(o)]); });
+  for (const r of root) r.traverse((o) => was.push([o, o.visible, o.frustumCulled])); for (const [o] of was) { o.visible = true; o.frustumCulled = false; }
+  const lit = lights.map(([o, on]) => { const v = o.visible; o.visible = on; return [o, v] as const; }); render(); // the same lights as in play, or the shaders would be built for the wrong count
+  for (const [o, v] of lit) o.visible = v; for (const [o, v, f] of was) { o.visible = v; o.frustumCulled = f; }
+}
+// Compile every shader now, so the first fight does not stutter: draw one zombie per detail level, both views and all effects.
+{
+  const m = new THREE.Matrix4().setPosition(-14, 12.6, 0); const pose3 = () => { model.begin(); [0, 1, 2].forEach((l) => model.add('drowned', l, m, 0, 0, 1, 1, 0)); model.end(); render(); };
+  fx.electric(new THREE.Vector3(-14, 12.6, 0), 5, 0.05); fx.tracer(P.pos.clone(), []); fx.core(new THREE.Vector3(-14, 13.6, 0)); flashTex.visible = true;
+  for (const third of [true, false]) { P.view = +third; P.third = third; stepCamera(0.016); flashTex.visible = true; fx.update(0.001, 800, 70); pose3(); }
+  warm([scene]);
+}
+// The rarer types stream in while the menu is open.
+for (const k of SKINS) if (!model.has(k)) void model.loadKind(k).then((l) => { l.forEach((m) => scene.add(m)); warm(l); });
+go.disabled = false; go.textContent = net.room?.started ? 'กลับเข้าเกม' : 'เริ่มเล่น'; pick(heroId); seats();
+// Test hooks: drive the simulation without a visible window.
+Object.assign(window, { kd: { P, zs, world, model, renderer, scene, camera, torch, composer, bloom, stats, tick, render, spawn, fire, swap: (i: number) => { guns[(i + guns.length) % guns.length].owned = true; if (wield) arm(false); swap(i); }, strike, toss, patch, arm, wielding: () => wield, grab, arsenal, swing, thrown, pyres, burning, ignite, guns, shells, fx, sound, view, bodies, lens, duck, reload, shockWater, explode, cast, damage, get reloading() { return reloading; }, aim(v: boolean) { ads = v; }, trigger(v: boolean) { trigger = v; }, keys, mission, get stage() { return mission.stage; }, stir, ghost, event, lit: () => flashTex.visible, ally, drop: drop_, moved, net, mates, foes, crowd, act, begin, get frozen() { return frozen; }, get won() { return won; }, get frenzy() { return frenzy; }, get trance() { return trance; }, set evT(v: number) { evT = v; }, reborn, handsOf, pick, get dark() { return dark; }, set darkT(v: number) { darkT = v; }, set stage(v) { mission.stage = v; mission.sync(); }, get money() { return money; }, get kills() { return kills; }, get pops() { return pops; }, get hold() { return mission.hold; }, set hold(v) { mission.hold = v; }, interact, stageSet: stage, get hero() { return hero; }, get boss() { return boss; }, clouds, play: enter, pause, god(v = true) { god = v; }, setCap(n: number, m = mode) { cap = n; mode = m; } } });
+if (params.has('auto') && !net.room) enter();
+requestAnimationFrame(loop);

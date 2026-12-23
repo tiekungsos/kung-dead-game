@@ -1,0 +1,58 @@
+{
+ "w_zombie": {
+  "speed": 0.444,
+  "seconds": 1.625
+ },
+ "w_old": {
+  "speed": 0.245,
+  "seconds": 1.792
+ },
+ "w_dragL": {
+  "speed": 0.548,
+  "seconds": 1.375
+ },
+ "w_dragR": {
+  "speed": 0.479,
+  "seconds": 1.417
+ },
+ "w_drunk": {
+  "speed": 0.756,
+  "seconds": 2.417
+ },
+ "w_limp": {
+  "speed": 0.514,
+  "seconds": 1.333
+ },
+ "w_limpR": {
+  "speed": 0.617,
+  "seconds": 1.208
+ },
+ "r_zombie": {
+  "speed": 1.229,
+  "seconds": 0.833
+ },
+ "r_drunk": {
+  "speed": 1.57,
+  "seconds": 1.042
+ },
+ "r_drag": {
+  "speed": 0.862,
+  "seconds": 1.458
+ },
+ "i_zombie": {
+  "speed": 0,
+  "seconds": 5.958
+ },
+ "i_drunk": {
+  "speed": 0,
+  "seconds": 5.833
+ },
+ "p_walk": {
+  "speed": 0.768,
+  "seconds": 1.375
+ },
+ "p_run": {
+  "speed": 1.693,
+  "seconds": 0.792
+ }
+}
