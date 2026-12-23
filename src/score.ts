@@ -1,24 +1,26 @@
-// The score: one piece of music in four strengths. All stand on the same bass note, so moving between them sounds like the same
+// The score: dread in four strengths, with no beat to dance to: the night should press, not cheer. All stand on the same bass note, so moving between them sounds like the same
 // music tightening, not like changing the station. Made with Google Gemini for this game, trimmed and matched (tools in art/tools/make_score.py).
 export type Mood = 'off' | 'calm' | 'tense' | 'fight' | 'boss';
 type Part = Exclude<Mood, 'off'>;
-const LEVEL: Record<Part, number> = { calm: 0.55, tense: 0.5, fight: 0.46, boss: 0.5 }, STEP: Record<Mood, number> = { off: 0, calm: 1, tense: 2, fight: 3, boss: 4 };
+const LEVEL: Record<Part, number> = { calm: 0.5, tense: 0.5, fight: 0.5, boss: 0.55 }, STEP: Record<Mood, number> = { off: 0, calm: 1, tense: 2, fight: 3, boss: 4 };
 /** Seconds a strength is held at least, so that one more or one less of the dead never makes the music flicker. */
 const HOLD: Record<Mood, number> = { off: 0, calm: 3, tense: 9, fight: 14, boss: 10 };
 /** The two copies of a piece overlap by this much when it comes round again. */
-const LAP: Record<Part, number> = { calm: 6, tense: 5, fight: 1.5, boss: 1.5 };
+const LAP: Record<Part, number> = { calm: 6, tense: 6, fight: 5, boss: 5 };
+/** File names change with the music, or browsers go on playing the piece they already have. */
+const FILE: Record<Part, string> = { calm: 'quiet', tense: 'near', fight: 'swarm', boss: 'giant' };
 interface Track { els: [HTMLAudioElement, HTMLAudioElement]; ends: [GainNode, GainNode]; on: 0 | 1; g: GainNode }
 export class Score {
   private tracks = new Map<Part, Track>(); mood: Mood = 'off'; private bus: GainNode; private under: GainNode; private asleep = false; private since = -99; private wish: Mood = 'off'; private wishAt = 0;
   constructor(private c: AudioContext, to: AudioNode, vol: number) { this.bus = c.createGain(); this.bus.gain.value = vol; this.under = c.createGain(); this.under.connect(this.bus).connect(to); this.load('calm'); setTimeout(() => { for (const k of ['tense', 'fight', 'boss'] as const) this.load(k); }, 5000); }
   set volume(v: number) { this.bus.gain.setTargetAtTime(v, this.c.currentTime, 0.1); }
-  private load(k: Part) { const was = this.tracks.get(k); if (was) return was; const g = this.c.createGain(); g.gain.value = 0; g.connect(this.under); const pair = [0, 1].map((i) => { const el = new Audio(`music/${k}.mp3`); el.preload = 'auto'; const e = this.c.createGain(); e.gain.value = i ? 0 : 1; this.c.createMediaElementSource(el).connect(e).connect(g); return [el, e] as const; }); const t: Track = { els: [pair[0][0], pair[1][0]], ends: [pair[0][1], pair[1][1]], on: 0, g }; this.tracks.set(k, t); return t; }
+  private load(k: Part) { const was = this.tracks.get(k); if (was) return was; const g = this.c.createGain(); g.gain.value = 0; g.connect(this.under); const pair = [0, 1].map((i) => { const el = new Audio(`music/${FILE[k]}.mp3`); el.preload = 'auto'; const e = this.c.createGain(); e.gain.value = i ? 0 : 1; this.c.createMediaElementSource(el).connect(e).connect(g); return [el, e] as const; }); const t: Track = { els: [pair[0][0], pair[1][0]], ends: [pair[0][1], pair[1][1]], on: 0, g }; this.tracks.set(k, t); return t; }
   /** What the moment asks for. Rising is quick, falling waits until things have really calmed down. */
   set(m: Mood) {
     const now = this.c.currentTime; if (m !== this.wish) { this.wish = m; this.wishAt = now; } if (m === this.mood) return; const up = STEP[m] > STEP[this.mood];
     if (m !== 'off' && this.mood !== 'off' && (up ? now - this.wishAt < 0.6 || now - this.since < 2 : now - this.since < HOLD[this.mood] || now - this.wishAt < 4)) return;
     const was = this.mood; this.mood = m; this.since = now; if (m !== 'off') this.load(m);
-    for (const [k, t] of this.tracks) { const on = k === m; t.g.gain.cancelScheduledValues(now); t.g.gain.setTargetAtTime(on ? LEVEL[k] : 0, now + (on || was === 'off' ? 0 : up ? 0.15 : 0.8), on ? (up ? 0.7 : 2.4) : up ? 0.9 : 2.2); if (on && !this.asleep) this.roll(t); }
+    for (const [k, t] of this.tracks) { const on = k === m; t.g.gain.cancelScheduledValues(now); t.g.gain.setTargetAtTime(on ? LEVEL[k] : 0, now + (on || was === 'off' ? 0 : up ? 0.15 : 0.8), on ? (up ? 1.6 : 2.6) : up ? 0.9 : 2.2); if (on && !this.asleep) this.roll(t); }
   }
   private roll(t: Track) { const el = t.els[t.on]; if (el.paused) void el.play().catch(() => {}); }
   /** Make room for somebody speaking. */

@@ -209,7 +209,7 @@ function stepEvents(dt: number) {
   const l = (['frenzy', 'drop', 'ally', 'boss', 'drop', 'frenzy'] as Ev[]).filter((e) => e !== lastEv && !(e === 'boss' && (mission.mode === 'hunt' || mission.grade < 1.6)) && !(e === 'frenzy' && mission.mode === 'hunt')); for (let i = 0; i < 4; i++) { const e = pickOne(l); if (event(e)) { lastEv = e; evT = (42 + Math.random() * 30) / (1 + 0.28 * (crowd() - 1)); if (e === 'boss' && crowd() > 4) { const b = boss; boss = null; event('boss'); boss = b; } return; } } evT = 6;
 }
 /** Which piece of music fits what is going on. */
-let heat3 = 0; function mood(dt: number) { let near = 0; for (const z of zs) if ((z.state === 'chase' || z.state === 'attack') && z.far < 24) near++; const hot = mission.defending || frenzy > 0 || trance > 0 || near >= 6 || (mode === 'stress'); heat3 = hot ? Math.max(heat3, 7) : heat3 - dt; sound.music(!running ? 'off' : boss && living(boss) && boss.far < 60 ? 'boss' : heat3 > 0 ? 'fight' : near >= 2 || P.hp < 35 || (mission.rest < 60 && mission.mode !== 'escape') ? 'tense' : 'calm'); }
+let heat3 = 0; function mood(dt: number) { let near = 0; for (const z of zs) if ((z.state === 'chase' || z.state === 'attack') && z.far < 24) near++; const hot = mission.defending || frenzy > 0 || trance > 0 || near >= 12 || (mode === 'stress'); heat3 = hot ? Math.max(heat3, 7) : heat3 - dt; sound.music(!running ? 'off' : boss && living(boss) && boss.far < 60 ? 'boss' : heat3 > 0 ? 'fight' : near >= 3 || P.hp < 35 || (mission.rest < 60 && mission.mode !== 'escape') ? 'tense' : 'calm'); }
 const quiet = params.has('auto') && !params.has('events');
 
 /** The leader only reports who fell to whom; the server decides what it is worth and keeps the ranking. */
