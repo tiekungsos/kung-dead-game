@@ -45,6 +45,7 @@
 | `public/weeper.js`, `public/pairveil.js` | ดูผีสาวร้องไห้ใกล้ๆ ลองสู้ทั้งรอบ และดูจากสองจอ |
 | `public/ends.js`, `public/pairend.js`, `public/eyes.js` | ดูฉากจบทุกแบบโดยไม่ต้องเล่น จบแมตช์จริงสองคน และวัดว่าเพื่อนสูงเท่าสายตาเราไหม |
 | `public/mist.js` | ดูหมอก 9 จุดพร้อมกัน (`run`) หรือจุดเดียวหลายช่วงเวลา (`drift`) เลือกอากาศ mist, rain, dry |
+| `public/pairgold.js` | ผีหอบทองและศาลต้องคำสาปเมื่อเล่นสองคน |
 | `public/shots.js`, `public/paircharm.js` | ภาพตอนสู้จริงไว้ตัดสินความสวย และของขลังเมื่อเล่นสองคน |
 | `public/giants.js`, `public/pairboss.js` | บอสสี่ตัว: ถ่ายทีละท่า (`show`) รูปรวม (`poster`) ปล่อยไล่ผู้เล่นแล้วนับว่าทำอะไรบ้าง (`trial`) และดูจากสองจอ |
 | `public/wrecks.js`, `public/pairwreck.js`, `public/recoil.js` | พังเสา กำแพง รถ ดูก่อนหลัง ดูจากสองจอ และวาดเส้นทางที่ปืนแต่ละกระบอกถีบขึ้น |
