@@ -18,13 +18,15 @@ let platform = null, deliver = async () => {}, log = console.log;
 const clean = (s, n = 14) => String(s ?? '').replace(/[<>&"'`\\\u0000-\u001f\u200b-\u200f\u202a-\u202e]/g, '').trim().slice(0, n);
 const code = () => { let c; do c = Array.from({ length: 4 }, () => LETTERS[crypto.randomInt(LETTERS.length)]).join(''); while (rooms.has(c)); return c; };
 const token = () => crypto.randomBytes(16).toString('hex');
+/** A sentence for a player goes out in both languages; their page shows the one they read. */
+const both = (en, th) => ({ en, th });
 /** What a player reads when the platform says no. */
-const WHY = { invalid_token: 'ลิงก์เข้าเกมหมดอายุแล้ว กลับไปเริ่มจากห้องใหม่', bad_key: 'เซิร์ฟเวอร์เกมยังตั้งค่าไม่ครบ แจ้งทีมงานได้เลย', not_in_match: 'คุณไม่ได้อยู่ในแมตช์นี้', match_over: 'แมตช์นี้จบไปแล้ว', not_found: 'ไม่พบแมตช์นี้', not_configured: 'แพลตฟอร์มยังไม่พร้อมเปิดเกม', unreachable: 'ต่อกับ NAKALITE ไม่ได้ ลองใหม่อีกครั้ง', server: 'NAKALITE มีปัญหาชั่วคราว ลองใหม่อีกครั้ง' };
+const WHY = { invalid_token: both('This link has expired. Go back and start again from the lobby', 'ลิงก์เข้าเกมหมดอายุแล้ว กลับไปเริ่มจากห้องใหม่'), bad_key: both('The game server is not fully set up yet. Please tell the team', 'เซิร์ฟเวอร์เกมยังตั้งค่าไม่ครบ แจ้งทีมงานได้เลย'), not_in_match: both('You are not in this match', 'คุณไม่ได้อยู่ในแมตช์นี้'), match_over: both('This match is already over', 'แมตช์นี้จบไปแล้ว'), not_found: both('This match was not found', 'ไม่พบแมตช์นี้'), not_configured: both('The platform is not ready to open the game yet', 'แพลตฟอร์มยังไม่พร้อมเปิดเกม'), unreachable: both('Could not reach NAKALITE. Please try again', 'ต่อกับ NAKALITE ไม่ได้ ลองใหม่อีกครั้ง'), server: both('NAKALITE is having trouble. Please try again', 'NAKALITE มีปัญหาชั่วคราว ลองใหม่อีกครั้ง') };
 
 class Room {
   constructor(id, open, session = null) {
     this.id = id; this.open = open; this.session = session; this.seed = crypto.randomInt(1, 2 ** 31 - 2); this.seats = new Map(); this.leader = 0; this.started = false; this.ref = null; this.mode = ''; this.at = Date.now(); this.full = 0; this.closed = false; this.quiet = 0;
-    if (session) session.roster.slice(0, SEATS).forEach((p, i) => this.seats.set(i + 1, { id: i + 1, user: p.userId, key: token(), name: clean(p.username, 18) || `ผู้เล่น ${i + 1}`, hero: HEROES[i % 4], ready: false, loaded: false, came: false, left: false, sock: null }));
+    if (session) session.roster.slice(0, SEATS).forEach((p, i) => this.seats.set(i + 1, { id: i + 1, user: p.userId, key: token(), name: clean(p.username, 18) || `Player ${i + 1}`, hero: HEROES[i % 4], ready: false, loaded: false, came: false, left: false, sock: null }));
     this.clock = setInterval(() => this.tick(), 500); this.clock.unref?.();
   }
   get over() { return !!this.ref?.over; }
@@ -43,7 +45,7 @@ class Room {
     const t = Date.now(), on = [...this.seats.values()].filter((s) => s.sock);
     if (this.session && !this.started) {
       const all = [...this.seats.values()]; if (all.every((s) => s.came)) { if (all.every((s) => s.loaded || t - s.cameAt > WAIT.load * 1000)) { if (!this.full) { this.full = t; this.tell(); } if (all.every((s) => s.ready || !s.sock) && on.length || t - this.full > WAIT.ready * 1000) return void this.start(); } }
-      else if (t - this.at > WAIT.arrive * 1000) return this.close('มีคนเข้ามาไม่ครบ แมตช์นี้ถูกยกเลิก ไม่มีใครเสียอะไร กลับไปเริ่มจากห้องได้เลย');
+      else if (t - this.at > WAIT.arrive * 1000) return this.close(both('Not everyone arrived, so this match was cancelled. Nobody loses anything. Start again from the lobby', 'มีคนเข้ามาไม่ครบ แมตช์นี้ถูกยกเลิก ไม่มีใครเสียอะไร กลับไปเริ่มจากห้องได้เลย'));
       return;
     }
     if (!this.ref || this.closed) return; if (this.over) { if (t - this.ref.endedAt > WAIT.after * 1000) this.close(''); return; }
@@ -67,7 +69,7 @@ const refuse = (sock, why) => { send(sock, JSON.stringify({ t: 'no', why })); se
 
 /** Put a line on a seat. The same person coming back (a reload, a dropped line, the link opened twice) gets the same seat; the old tab is closed. */
 function sit(sock, room, seat, m) {
-  if (seat.sock && seat.sock !== sock) { const old = seat.sock; seat.sock = null; refuse(old, 'เปิดเกมนี้ในแท็บอื่นแล้ว'); } clearTimeout(seat.gone); const again = room.started;
+  if (seat.sock && seat.sock !== sock) { const old = seat.sock; seat.sock = null; refuse(old, both('The game is open in another tab', 'เปิดเกมนี้ในแท็บอื่นแล้ว')); } clearTimeout(seat.gone); const again = room.started;
   if (HEROES.includes(m.hero) && !(again && seat.came)) seat.hero = m.hero; seat.sock = sock; seat.loaded = false; seat.left = false; if (!seat.came) { seat.came = true; seat.cameAt = Date.now(); } room.ref?.back(seat.id); sock.seat = seat; sock.room = room; room.lead();
   send(sock, JSON.stringify({ t: 'you', id: seat.id, key: seat.key, code: room.id })); room.tell(); if (room.over) send(sock, JSON.stringify(room.results())); else if (again) { room.standing(sock); room.say({ t: 'back', id: seat.id }, seat.id); }
 }
@@ -77,19 +79,19 @@ async function enter(sock, m) {
   if (typeof m.key === 'string' && known) { const seat = [...known.seats.values()].find((s) => s.key === m.key); if (seat) return sit(sock, known, seat, m); }
   if (typeof m.token !== 'string' || !m.token || m.token.length > 4096) return refuse(sock, WHY.invalid_token);
   let who; try { who = await platform.identify(m.token); } catch (e) { return refuse(sock, WHY[e.kind] ?? WHY.server); } if (sock.destroyed) return;
-  const { player, session } = who; if (session.status === 'finished') return refuse(sock, WHY.match_over); if (session.roster.length > SEATS) return refuse(sock, `เกมนี้เล่นได้ไม่เกิน ${SEATS} คน`);
+  const { player, session } = who; if (session.status === 'finished') return refuse(sock, WHY.match_over); if (session.roster.length > SEATS) return refuse(sock, both(`This game takes up to ${SEATS} players`, `เกมนี้เล่นได้ไม่เกิน ${SEATS} คน`));
   let room = rooms.get('#' + session.sessionId); if (!room) { room = new Room('#' + session.sessionId, false, session); rooms.set(room.id, room); }
   const seat = [...room.seats.values()].find((s) => s.user === player.userId); if (!seat) return refuse(sock, WHY.not_in_match); sit(sock, room, seat, m);
 }
 function join(sock, m) {
   if (sock.busy) return; if (platform) { sock.busy = true; return void enter(sock, m).catch((e) => { log('[join] ' + e.message); refuse(sock, WHY.server); }); }
-  if (m.how === 'naka') return refuse(sock, 'เซิร์ฟเวอร์นี้ยังไม่ได้ต่อกับ NAKALITE');
-  const name = clean(m.name) || 'ผู้รอดชีวิต ' + crypto.randomInt(100, 1000); let room = null;
-  if (m.how === 'back' || m.how === 'code') { room = rooms.get(String(m.code ?? '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4)); if (!room) return refuse(sock, 'ไม่พบห้องนี้'); }
+  if (m.how === 'naka') return refuse(sock, both('This server is not connected to NAKALITE yet', 'เซิร์ฟเวอร์นี้ยังไม่ได้ต่อกับ NAKALITE'));
+  const name = clean(m.name) || 'Survivor ' + crypto.randomInt(100, 1000); let room = null;
+  if (m.how === 'back' || m.how === 'code') { room = rooms.get(String(m.code ?? '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4)); if (!room) return refuse(sock, both('Room not found.', 'ไม่พบห้องนี้')); }
   else if (m.how === 'quick') room = [...rooms.values()].filter((r) => r.open && !r.started && r.seats.size < SEATS).sort((a, b) => b.seats.size - a.seats.size)[0];
-  if (!room) { if (rooms.size > 400) return refuse(sock, 'เซิร์ฟเวอร์เต็ม ลองใหม่อีกครั้ง'); room = new Room(code(), m.how === 'quick'); rooms.set(room.id, room); }
+  if (!room) { if (rooms.size > 400) return refuse(sock, both('The server is full. Please try again.', 'เซิร์ฟเวอร์เต็ม ลองใหม่อีกครั้ง')); room = new Room(code(), m.how === 'quick'); rooms.set(room.id, room); }
   let seat = typeof m.key === 'string' ? [...room.seats.values()].find((s) => s.key === m.key) : null;
-  if (!seat) { if (room.started) return refuse(sock, 'ห้องนี้เริ่มเล่นไปแล้ว'); if (room.seats.size >= SEATS) return refuse(sock, `ห้องเต็ม ${SEATS} คนแล้ว`); let id = 1; while (room.seats.has(id)) id++; seat = { id, key: token(), ready: false, hero: 'rescue', name: '', came: false, sock: null }; room.seats.set(id, seat); }
+  if (!seat) { if (room.started) return refuse(sock, both('This room has already started.', 'ห้องนี้เริ่มเล่นไปแล้ว')); if (room.seats.size >= SEATS) return refuse(sock, both(`This room is full (${SEATS} players).`, `ห้องเต็ม ${SEATS} คนแล้ว`)); let id = 1; while (room.seats.has(id)) id++; seat = { id, key: token(), ready: false, hero: 'rescue', name: '', came: false, sock: null }; room.seats.set(id, seat); }
   if (!(seat.name && !m.name)) seat.name = name; sit(sock, room, seat, m);
 }
 function leave(sock, forGood = false) {

@@ -1,6 +1,7 @@
 // The line to the room server. One player leads: their game runs the dead, the events and the mission, and everyone else
 // sees the same through snapshots. If the leader drops out the server names another, who carries on from the last snapshot.
 import { brief } from './keep';
+import { both, Sorry, why, type Both } from './lang';
 export interface Seat { id: number; name: string; hero: string; ready: boolean; away: boolean; loaded: boolean; came: boolean; vote: string }
 export interface Room { code: string; open: boolean; seed: number; mode: string; leader: number; started: boolean; over: boolean; platform: boolean; startsIn: number; seats: Seat[] }
 /** The server's own book-keeping: places by points, and at the end the whole table. */
@@ -14,7 +15,7 @@ const KEY = (code: string) => 'kd.seat.' + code;
 export function wsUrlFor(page: string) { const u = new URL('ws', page); u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:'; return u.href; }
 
 export class Net {
-  me = 0; room: Room | null = null; ping = 0; lost = ''; private ws: WebSocket | null = null; private tries = 0; private closed = false; sent = 0; heard = 0; score: Score | null = null; end: End | null = null; private pass: { token?: string; session: string } | null = null;
+  me = 0; room: Room | null = null; ping = 0; lost: Both | null = null; private ws: WebSocket | null = null; private tries = 0; private closed = false; sent = 0; heard = 0; score: Score | null = null; end: End | null = null; private pass: { token?: string; session: string } | null = null;
   on: (m: Msg) => void = () => {}; bytes: (from: number, kind: number, d: DataView) => void = () => {}; changed: () => void = () => {};
   /** Playing with others, seated. */
   get live() { return this.room !== null && this.room.started; }
@@ -29,20 +30,20 @@ export class Net {
     this.pass = pass; const seatOf = pass ? pass.session : code;
     return new Promise((ok, no) => {
       const ws = (this.ws = new WebSocket((import.meta.env.VITE_WS_URL as string | undefined) || wsUrlFor(location.href))); ws.binaryType = 'arraybuffer'; let sat = false;
-      const kept = seatOf && !/[?&]fresh/.test(location.search) && brief.getItem(KEY(seatOf)); const slow = setTimeout(() => { if (!sat) { this.closed = true; ws.close(); no(new Error('เซิร์ฟเวอร์ห้องไม่ตอบ')); } }, pass ? 20000 : 9000);
+      const kept = seatOf && !/[?&]fresh/.test(location.search) && brief.getItem(KEY(seatOf)); const slow = setTimeout(() => { if (!sat) { this.closed = true; ws.close(); no(new Sorry(both('The room server is not answering', 'เซิร์ฟเวอร์ห้องไม่ตอบ'))); } }, pass ? 20000 : 9000);
       ws.onopen = () => { this.tries = 0; this.send({ t: 'join', how: pass ? 'naka' : kept ? 'back' : how, code, name, hero, key: kept || undefined, ...pass }); };
       ws.onmessage = (e) => {
         if (e.data instanceof ArrayBuffer) { this.heard += e.data.byteLength; const d = new DataView(e.data); this.bytes(d.getUint8(1), d.getUint8(0), d); return; }
         this.heard += (e.data as string).length; const m = JSON.parse(e.data as string) as Msg;
         if (m.t === 'you') { this.me = m.id as number; brief.setItem(KEY(pass ? pass.session : (m.code as string)), m.key as string); if (pass) pass.token = undefined; return; }
-        if (m.t === 'no') { this.lost = m.why as string; this.closed = true; brief.removeItem(KEY(seatOf)); if (sat) this.changed(); else no(new Error(this.lost)); return; }
+        if (m.t === 'no') { this.lost = m.why as Both; this.closed = true; brief.removeItem(KEY(seatOf)); if (sat) this.changed(); else no(new Sorry(this.lost)); return; }
         if (m.t === 'score') { this.score = m as unknown as Score; this.on(m); return; } if (m.t === 'end') { this.end = m as unknown as End; this.closed = true; this.on(m); return; }
         if (m.t === 'pong') { this.ping = performance.now() - (m.at as number); return; }
         if (m.t === 'room') { this.room = m as unknown as Room; if (!sat) { sat = true; clearTimeout(slow); ok(this.room); } this.changed(); return; }
         this.on(m);
       };
-      ws.onclose = () => { clearTimeout(slow); if (this.closed) return; if (!sat && !this.room) { no(new Error('ต่อเซิร์ฟเวอร์ห้องไม่ได้')); return; } // a dropped line: try to get the seat back
-        if (this.tries++ > 14) { this.lost = 'หลุดจากห้อง'; this.changed(); return; } const c = this.room!.code; setTimeout(() => void this.join(this.pass ? 'naka' : 'code', c, '', hero).catch((e: Error) => { this.lost = e.message; this.changed(); }), 400 + this.tries * 350); };
+      ws.onclose = () => { clearTimeout(slow); if (this.closed) return; if (!sat && !this.room) { no(new Sorry(both('Could not reach the room server', 'ต่อเซิร์ฟเวอร์ห้องไม่ได้'))); return; } // a dropped line: try to get the seat back
+        if (this.tries++ > 14) { this.lost = both('You lost the connection to the room.', 'หลุดจากห้อง'); this.changed(); return; } const c = this.room!.code; setTimeout(() => void this.join(this.pass ? 'naka' : 'code', c, '', hero).catch((e: Error) => { this.lost = why(e); this.changed(); }), 400 + this.tries * 350); };
     });
   }
   send(m: Msg) { if (this.ws?.readyState !== 1) return; const s = JSON.stringify(m); this.sent += s.length; this.ws.send(s); }

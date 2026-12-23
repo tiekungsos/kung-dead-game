@@ -1,6 +1,7 @@
 // What the player finds and swings: melee weapons, grenades, medicine, ammunition and the special guns, where they lie
 // in the city, and the right arm that swings and throws. Models come from art/tools/make_arsenal.py.
 import * as THREE from 'three';
+import { L } from './lang';
 import { loadGlb } from './load';
 import { handSlot, type Gun, type GunId } from './guns';
 import { Marks, markOf } from './marks';
@@ -10,17 +11,17 @@ import { CURB } from './space';
 export type MeleeId = 'knife' | 'machete' | 'bat' | 'pipe' | 'axe';
 export interface Melee { id: MeleeId; label: string; damage: number; reach: number; arc: number; cleave: number; time: number; cost: number; shove: number; blade: boolean }
 export const MELEE: Record<MeleeId, Melee> = {
-  knife: { id: 'knife', label: 'มีดพก', damage: 62, reach: 1.75, arc: 0.9, cleave: 1, time: 0.42, cost: 7, shove: 2.2, blade: true },
-  machete: { id: 'machete', label: 'มีดพร้า', damage: 95, reach: 2.2, arc: 1.5, cleave: 2, time: 0.56, cost: 11, shove: 3.2, blade: true },
-  bat: { id: 'bat', label: 'ไม้ตีตะปู', damage: 88, reach: 2.35, arc: 1.7, cleave: 3, time: 0.66, cost: 13, shove: 8.5, blade: false },
-  pipe: { id: 'pipe', label: 'ท่อเหล็ก', damage: 78, reach: 2.2, arc: 1.4, cleave: 2, time: 0.54, cost: 10, shove: 6.5, blade: false },
-  axe: { id: 'axe', label: 'ขวานดับเพลิง', damage: 210, reach: 2.3, arc: 1.3, cleave: 2, time: 0.86, cost: 19, shove: 7, blade: true },
+  knife: { id: 'knife', get label() { return L('Knife', 'มีดพก'); }, damage: 62, reach: 1.75, arc: 0.9, cleave: 1, time: 0.42, cost: 7, shove: 2.2, blade: true },
+  machete: { id: 'machete', get label() { return L('Machete', 'มีดพร้า'); }, damage: 95, reach: 2.2, arc: 1.5, cleave: 2, time: 0.56, cost: 11, shove: 3.2, blade: true },
+  bat: { id: 'bat', get label() { return L('Nail bat', 'ไม้ตีตะปู'); }, damage: 88, reach: 2.35, arc: 1.7, cleave: 3, time: 0.66, cost: 13, shove: 8.5, blade: false },
+  pipe: { id: 'pipe', get label() { return L('Steel pipe', 'ท่อเหล็ก'); }, damage: 78, reach: 2.2, arc: 1.4, cleave: 2, time: 0.54, cost: 10, shove: 6.5, blade: false },
+  axe: { id: 'axe', get label() { return L('Fire axe', 'ขวานดับเพลิง'); }, damage: 210, reach: 2.3, arc: 1.3, cleave: 2, time: 0.86, cost: 19, shove: 7, blade: true },
 };
 export type Ammo = 'pistol' | 'rifle' | 'shell' | 'lmg' | 'launcher' | 'flamer' | 'arc' | 'none';
 export const POOL_OF: Record<GunId, Ammo> = { pistol: 'pistol', smg: 'pistol', rifle: 'rifle', shotgun: 'shell', lmg: 'lmg', launcher: 'launcher', flamer: 'flamer', arc: 'arc', minigun: 'none', saw: 'none' };
 const MAX: Record<Ammo, number> = { pistol: 170, rifle: 180, shell: 42, lmg: 200, launcher: 18, flamer: 240, arc: 24, none: 0 };
 /** What each choice of first weapon brings along. */
-export const KITS: Partial<Record<GunId, { bag: Partial<Record<Ammo, number>>; note: string; medkit: number; frag: number }>> = { pistol: { bag: { pistol: 98 }, note: 'เบา เดินเร็ว แถมกล่องยาและระเบิดเพิ่ม', medkit: 3, frag: 4 }, smg: { bag: { pistol: 136 }, note: 'ยิงเร็ว ระยะใกล้', medkit: 1, frag: 2 }, rifle: { bag: { rifle: 90 }, note: 'แม่น ยิงได้ทุกระยะ', medkit: 1, frag: 2 }, shotgun: { bag: { shell: 24 }, note: 'แรงที่สุดในระยะประชิด', medkit: 1, frag: 2 } };
+export const KITS: Partial<Record<GunId, { bag: Partial<Record<Ammo, number>>; note: string; medkit: number; frag: number }>> = { pistol: { bag: { pistol: 98 }, get note() { return L('Light and quick, with extra medkits and grenades', 'เบา เดินเร็ว แถมกล่องยาและระเบิดเพิ่ม'); }, medkit: 3, frag: 4 }, smg: { bag: { pistol: 136 }, get note() { return L('Fires fast, best up close', 'ยิงเร็ว ระยะใกล้'); }, medkit: 1, frag: 2 }, rifle: { bag: { rifle: 90 }, get note() { return L('Accurate at any range', 'แม่น ยิงได้ทุกระยะ'); }, medkit: 1, frag: 2 }, shotgun: { bag: { shell: 24 }, get note() { return L('Hits hardest at arm’s length', 'แรงที่สุดในระยะประชิด'); }, medkit: 1, frag: 2 } };
 export const SPECIAL: GunId[] = ['lmg', 'launcher', 'flamer', 'arc'];
 type Thing = MeleeId | 'frag' | 'molotov' | 'medkit' | 'ammo_pistol' | 'ammo_rifle' | 'ammo_shell' | 'ammo_special';
 export type Loot = Thing | `gun_${GunId}`;

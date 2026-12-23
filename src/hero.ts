@@ -1,5 +1,6 @@
 // The playable survivor: chosen body, idle and run clips, and hands that reach for the weapon.
 import * as THREE from 'three';
+import { L } from './lang';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { loadGlb } from './load';
 import type { GunId } from './guns';
@@ -8,7 +9,7 @@ import { FLESH_COMMON, FLESH_LIGHT, FLESH_NORMAL, FLESH_ROUGH } from './skin';
 
 export type HeroId = 'rescue' | 'police' | 'rider' | 'auntie';
 export const HEROES: Record<HeroId, { name: string; perk: string; heal?: number; tough?: number; speed?: number; pay?: number }> = {
-  rescue: { name: 'เก่ง กู้ภัย', perk: 'ฟื้นพลังเร็วขึ้นเท่าตัว', heal: 2 }, police: { name: 'ผู้กองดิน', perk: 'โดนกัดเจ็บน้อยลง 25%', tough: 1.33 }, rider: { name: 'พี่วิน', perk: 'วิ่งเร็วขึ้น 12%', speed: 1.12 }, auntie: { name: 'เจ๊หมวย', perk: 'ได้เงินเพิ่ม 25%', pay: 1.25 },
+  rescue: { get name() { return L('Keng the Rescuer', 'เก่ง กู้ภัย'); }, get perk() { return L('Heals twice as fast', 'ฟื้นพลังเร็วขึ้นเท่าตัว'); }, heal: 2 }, police: { get name() { return L('Captain Din', 'ผู้กองดิน'); }, get perk() { return L('Bites hurt 25% less', 'โดนกัดเจ็บน้อยลง 25%'); }, tough: 1.33 }, rider: { get name() { return L('Win the Rider', 'พี่วิน'); }, get perk() { return L('Runs 12% faster', 'วิ่งเร็วขึ้น 12%'); }, speed: 1.12 }, auntie: { get name() { return L('Auntie Muay', 'เจ๊หมวย'); }, get perk() { return L('Earns 25% more', 'ได้เงินเพิ่ม 25%'); }, pay: 1.25 },
 };
 
 /** Nobody is the same height: the bodies share one skeleton, so the whole figure is scaled. */
