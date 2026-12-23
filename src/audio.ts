@@ -36,7 +36,7 @@ export class Sound {
   private async voicesFrom(c: AudioContext) { const all = (await (await fetch('voices/voices.json')).json()) as Record<string, string[]>; for (const [k, files] of Object.entries(all)) this.takes.set(k, await Promise.all(files.map(async (f) => c.decodeAudioData(await (await fetch('voices/' + f)).arrayBuffer())))); }
   /** Play one of a sound's takes, never quite the same twice. */
   private sample(k: string, p: Vector3 | null, vol: number, range = 14, rate = 1, dull = 0) {
-    const l = this.takes.get(k); if (!l) return; const n = this.at(p, vol, range); if (!n) return; const c = this.ctx!, s = c.createBufferSource(); s.buffer = l[Math.floor(Math.random() * l.length)]; s.playbackRate.value = rate * (0.94 + Math.random() * 0.12); const d = p ? Math.hypot(p.x - this.ear.x, p.z - this.ear.z) : 0;
+    const l = this.takes.get(k); if (!l) return; const n = this.at(p, vol, range); if (!n || !(rate > 0 && rate < 50)) return; const c = this.ctx!, s = c.createBufferSource(); s.buffer = l[Math.floor(Math.random() * l.length)]; s.playbackRate.value = rate * (0.94 + Math.random() * 0.12); const d = p ? Math.hypot(p.x - this.ear.x, p.z - this.ear.z) : 0;
     if (d > 4 || dull) { const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = dull || 14000 / (1 + d * 0.12); s.connect(f).connect(n); } else s.connect(n); s.start(); this.voices++; s.onended = () => this.voices--;
   }
   /** Fire snapping, at `d` metres. */
@@ -81,11 +81,11 @@ export class Sound {
   private at(p: Vector3 | null, vol: number, range = 14): AudioNode | null {
     if (!this.ctx || this.voices > 28) return null;
     const g = this.ctx.createGain(), pan = this.ctx.createStereoPanner(); let v = vol;
-    if (p) {
+    if (p) { if (!Number.isFinite(p.x + p.z + this.ear.x + this.ear.z + this.ear.yaw)) return null;
       const dx = p.x - this.ear.x, dz = p.z - this.ear.z, d = Math.hypot(dx, dz); v *= 1 / (1 + (d / range) ** 2 * 4);
       if (d > 0.5) pan.pan.value = ((dx * Math.cos(this.ear.yaw) - dz * Math.sin(this.ear.yaw)) / d) * 0.8;
     }
-    if (v < 0.004) return null;
+    if (!(v >= 0.004 && v < 1e3)) return null; // also when it is no number at all
     g.gain.value = v; g.connect(pan).connect(this.out); return g;
   }
   private burst(to: AudioNode, type: BiquadFilterType, f0: number, f1: number, len: number, vol: number, delay = 0) {
@@ -172,7 +172,7 @@ export class Sound {
   private room() { if (this.hall) return this.hall; const c = this.ctx!, n = c.sampleRate * 2.6, b = c.createBuffer(2, n, c.sampleRate); for (let k = 0; k < 2; k++) { const d = b.getChannelData(k); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3.2) * (i < c.sampleRate * 0.02 ? i / (c.sampleRate * 0.02) : 1); } this.hall = c.createConvolver(); this.hall.buffer = b; const g = c.createGain(); g.gain.value = 0.5; this.hall.connect(g).connect(this.out); return this.hall; }
   /** Somebody speaking: near (you or a friend), over the station's loudspeakers, or one of the dead calling from the dark. Returns a way to cut it short. */
   speak(a: AudioBuffer, p: Vector3 | null, how: 'near' | 'station' | 'lure' | 'ghost'): (() => void) | null {
-    if (!this.ctx) return null; const c = this.ctx, t = c.currentTime, s = c.createBufferSource(), g = c.createGain(), pan = c.createStereoPanner(), f = c.createBiquadFilter(), wet = c.createGain(); s.buffer = a; const dead = how === 'lure' || how === 'ghost'; let v = how === 'station' ? 0.5 : how === 'lure' ? 1.35 : how === 'ghost' ? 0.8 : 1.35, d = 0;
+    if (!this.ctx) return null; const c = this.ctx, t = c.currentTime, s = c.createBufferSource(), g = c.createGain(), pan = c.createStereoPanner(), f = c.createBiquadFilter(), wet = c.createGain(); s.buffer = a; const dead = how === 'lure' || how === 'ghost'; if (p && !Number.isFinite(p.x + p.z)) return null; let v = how === 'station' ? 0.5 : how === 'lure' ? 1.35 : how === 'ghost' ? 0.8 : 1.35, d = 0;
     if (p) { const dx = p.x - this.ear.x, dz = p.z - this.ear.z; d = Math.hypot(dx, dz); v *= 1 / (1 + (d / (dead ? 15 : 12)) ** 2); if (d > 0.5) pan.pan.value = ((dx * Math.cos(this.ear.yaw) - dz * Math.sin(this.ear.yaw)) / d) * 0.8; } if (v < 0.02) return null;
     if (how === 'station') { f.type = 'bandpass'; f.frequency.value = 1500; f.Q.value = 0.7; wet.gain.value = 0.9; } else { f.type = 'lowpass'; f.frequency.value = 13000 / (1 + d * 0.14); wet.gain.value = how === 'lure' ? 0.95 : how === 'ghost' ? 0.5 : 0.16; }
     if (dead) { s.playbackRate.value = 0.84 + Math.random() * 0.06; const s2 = c.createBufferSource(), g2 = c.createGain(), p2 = c.createStereoPanner(); /* a second mouth, lower and late, from the other side */ s2.buffer = a; s2.playbackRate.value = s.playbackRate.value * 0.79; g2.gain.value = how === 'ghost' ? 0.3 : 0.22; p2.pan.value = -pan.pan.value || 0.6; s2.connect(g2).connect(p2).connect(g); s2.start(t + 0.11); s.onended = () => s2.stop(c.currentTime + 1.2); } else if (how === 'station') { /* a tired tape */ s.playbackRate.value = 0.95; s.playbackRate.linearRampToValueAtTime(0.9, t + a.duration * 1.1); }
