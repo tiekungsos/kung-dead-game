@@ -85,7 +85,7 @@ const model = new HordeModel();
 const city = new City(), [guns] = await Promise.all([loadGuns(), model.load('cast', high), city.load()]);
 await Promise.all((['office', 'aunt', 'runner'] as Skin[]).map((k) => model.loadKind(k)));
 const gore = new Gore(scene, high), layer0 = new Bodies(model), rests = layer0.settle(40); // not flushed: the first upload has to carry every row
-const world = new World(scene, high, renderer, city, gore, rests); await world.load(); carvable(scene, () => false); const moved = clearSpots(); const mission = new Mission(world, scene); Hero.floor = (x, z, y) => world.ground(x, z, y); const loose = new Loose(scene, world.space, high);
+const world = new World(scene, high, renderer, city, gore, rests); await world.load(); world.hang(); carvable(scene, () => false); const moved = clearSpots(); const mission = new Mission(world, scene); Hero.floor = (x, z, y) => world.ground(x, z, y); const loose = new Loose(scene, world.space, high);
 /** The dressing of the ruins is different every round: if something ended up on a stop, step aside to the nearest free floor. */
 function clearSpots() {
   const S = world.space, s = world.spots, out: string[] = [], free = (p: THREE.Vector3) => { const q = p.clone(); S.collide(q, 0.36); return q.distanceTo(p) < 0.05 && Math.abs(S.surface(p.x, p.z, p.y + 0.1) - p.y) < 0.08; }, near = (p: THREE.Vector3, ok: (q: THREE.Vector3) => boolean) => { const q = p.clone(); for (let i = 0; i < 260; i++) { const d = 9 * Math.sqrt(i / 260); q.set(p.x + Math.cos(i * 2.4) * d, p.y, p.z + Math.sin(i * 2.4) * d); if (ok(q)) { if (i) { out.push(`${p.x},${p.y},${p.z} ${d.toFixed(1)}`); p.copy(q); } return; } } out.push(`${p.x},${p.y},${p.z} ไม่ได้`); };
