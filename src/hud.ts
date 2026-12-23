@@ -43,7 +43,9 @@ export class Hud {
   }
 
   /** A painted staff gauge like the ones on Bangkok's canal walls: ten bars, and the level is what is left of you. */
+  private gaugeKey = '';
   private drawGauge(h: HudIn) {
+    const key = `${this.level.toFixed(1)}|${Math.ceil(h.hp)}|${Math.round(h.stamina)}`; if (key === this.gaugeKey) return; this.gaugeKey = key; // the shadows are dear, and it rarely changes
     const c = this.gauge, W = 220, H = 330, x = 6, w = 40, top = 14, tall = 300, low = h.hp < 35, ink = low ? HURT : INK, y = (v: number) => top + tall * (1 - v / 100), lv = Math.max(0, this.level); c.clearRect(0, 0, W, H); c.shadowColor = '#000b'; c.shadowBlur = 5;
     for (const [a, from, to] of [[0.2, lv, 100], [1, 0, lv]] as const) { if (to - from < 0.1) continue; c.save(); c.beginPath(); c.rect(0, y(to) - (to === 100 ? 6 : 0), W, y(from) - y(to) + 12); c.clip(); c.globalAlpha = a; c.fillStyle = ink; for (let k = 0; k < 10; k++) { const b = y(k * 10), u = tall / 50, left = k % 2 === 0; c.fillRect(left ? x : x + w - 9, b - u * 5, 9, u * 5); for (const q of [0, 2, 4]) c.fillRect(left ? x : x + w - 28, b - u * (q + 1), 28, u); } c.restore(); }
     c.globalAlpha = 1; c.fillStyle = ink; const ly = Math.min(H - 6, Math.max(8, y(lv))); c.fillRect(x, ly - 1, w + 22, 2.5); if (h.hp > 99.5) { c.shadowBlur = 0; return; } c.font = `600 50px ${FONT}`; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(String(Math.ceil(h.hp)), x + w + 30, Math.min(H - 26, Math.max(26, ly + 2)));

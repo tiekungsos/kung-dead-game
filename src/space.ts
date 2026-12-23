@@ -6,7 +6,7 @@ export const HALF = 500, N = 1000, CURB = 0.5, WATER = 0.36, LAYERS = 7;
 export interface Deck { ax: number; az: number; bx: number; bz: number; w: number; ya: number; yb: number; layer: number; len: number; ux: number; uz: number; look: string; /** has its own side walls */ own?: boolean }
 export interface Wall { x0: number; z0: number; x1: number; z1: number; y0: number; y1: number; kind: 'stone' | 'metal' | 'wood'; on: boolean; /** stops people, but the dead still plan their way as if it were not there */ soft?: boolean }
 export type Surface = 'stone' | 'metal' | 'wood' | 'water';
-const CELL = 10, G = 104, NONE = 65535, DX = [1, -1, 0, 0], DZ = [0, 0, 1, -1];
+const CELL = 10, G = 104, NONE = 65535, DX = [1, -1, 0, 0], DZ = [0, 0, 1, -1], STEPS = [0, 1, -1, N, -N];
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
 export class Space {
@@ -109,12 +109,30 @@ export class Space {
   /** One set of distances per survivor: the dead near each of them follow their own. `use` picks whose the next calls mean. */
   private fields: { near: Uint16Array; order: Int32Array; ox: number; oz: number; reached: number }[] = []; private field = 0;
   use(k: number) { if (k === this.field) return; this.fields[this.field] = { near: this.near, order: this.order, ox: this.ox, oz: this.oz, reached: this.reached }; const f = (this.fields[k] ??= { near: new Uint16Array(145 * 145 * LAYERS).fill(NONE), order: new Int32Array(145 * 145 * LAYERS), ox: 0, oz: 0, reached: 0 }); this.near = f.near; this.order = f.order; this.ox = f.ox; this.oz = f.oz; this.reached = f.reached; this.field = k; }
-  /** Walking distance to the player from every reachable cell around, on every level. */
+  /** Walking distance to the player from every reachable cell around, on every level, at once. */
   chase(x: number, y: number, z: number) {
-    const { W, R, near, queue: Q } = this, cx = Math.floor(x + HALF), cz = Math.floor(z + HALF); this.ox = cx - R; this.oz = cz - R; near.fill(NONE); let l0 = this.layer(x, z, y), a = 0, b = 0; const put = (l: number, i: number, j: number, d: number) => { const k = (l * W + j) * W + i; if (near[k] !== NONE) return; near[k] = d; Q[b++] = k; };
-    { const c0 = this.cell(x, z), h0 = this.hgt[l0][c0]; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const c = c0 + j * N + i; if (!i && !j || (this.free(l0, c) && Math.abs(this.hgt[l0][c] - h0) < 78 && !(this.cut[l0][c0] & ((i > 0 ? 1 : i < 0 ? 2 : 0) | (j > 0 ? 4 : j < 0 ? 8 : 0))))) put(l0, R + i, R + j, 0); } }
-    while (a < b) { const k = Q[a++], d = near[k] + 1, i = k % W, j = Math.floor(k / W) % W, l = Math.floor(k / (W * W)), c = (this.oz + j) * N + this.ox + i, h = this.hgt[l][c]; for (let q = -1; q < 4; q++) { const ni = q < 0 ? i : i + DX[q], nj = q < 0 ? j : j + DZ[q]; if (ni < 0 || nj < 0 || ni >= W || nj >= W) continue; const X = this.ox + ni, Z = this.oz + nj; if (X < 0 || Z < 0 || X >= N || Z >= N) continue; const n = Z * N + X, m = this.has[n]; for (let e = 0; e < LAYERS; e++) if (m & (1 << e) && !this.stop[e][n] && Math.abs(this.hgt[e][n] - h) < 78 && !this.shut(l, c, e, n)) put(e, ni, nj, q < 0 ? d - 1 : d); } }
-    this.reached = b; this.order.set(Q.subarray(0, b));
+    const Q = this.queue, ox = Math.floor(x + HALF) - this.R, oz = Math.floor(z + HALF) - this.R; this.ox = ox; this.oz = oz; this.flow.a = 0; this.flow.b = this.seed(this.near, Q, x, y, z); this.spread(this.near, Q, ox, oz, this.flow, 1e9); this.reached = this.flow.b; this.order.set(Q.subarray(0, this.flow.b));
+  }
+  private flow = { a: 0, b: 0 };
+  /** The same a little every frame, into a spare copy that takes over when it is ready: nobody notices a tenth of a second, everybody notices a late frame. */
+  private spare: Uint16Array = new Uint16Array(145 * 145 * LAYERS); private jobQ = new Int32Array(145 * 145 * LAYERS); private job: { field: number; ox: number; oz: number; f: { a: number; b: number } } | null = null;
+  chaseSoon(field: number, x: number, y: number, z: number) {
+    const was = this.field; this.use(field); const far = !this.reached || Math.abs(this.ox + this.R - (x + HALF)) > 9 || Math.abs(this.oz + this.R - (z + HALF)) > 9; if (far) { if (this.job?.field === field) this.job = null; this.chase(x, y, z); } this.use(was); if (far || this.job) return;
+    this.job = { field, ox: Math.floor(x + HALF) - this.R, oz: Math.floor(z + HALF) - this.R, f: { a: 0, b: this.seed(this.spare, this.jobQ, x, y, z) } };
+  }
+  get busy() { return this.job !== null; }
+  chaseStep(cells = 3500) {
+    const J = this.job; if (!J || !this.spread(this.spare, this.jobQ, J.ox, J.oz, J.f, cells)) return; this.job = null; const was = this.field; this.use(J.field); const old = this.near; this.near = this.spare; this.spare = old; this.ox = J.ox; this.oz = J.oz; this.reached = J.f.b; this.order.set(this.jobQ.subarray(0, J.f.b)); this.use(was);
+  }
+  private seed(near: Uint16Array, Q: Int32Array, x: number, y: number, z: number) {
+    const { W, R } = this, l0 = this.layer(x, z, y), c0 = this.cell(x, z), h0 = this.hgt[l0][c0]; let b = 0; near.fill(NONE);
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const c = c0 + j * N + i; if (!i && !j || (this.free(l0, c) && Math.abs(this.hgt[l0][c] - h0) < 78 && !(this.cut[l0][c0] & ((i > 0 ? 1 : i < 0 ? 2 : 0) | (j > 0 ? 4 : j < 0 ? 8 : 0))))) { const k = (l0 * W + R + j) * W + R + i; if (near[k] === NONE) { near[k] = 0; Q[b++] = k; } } } return b;
+  }
+  /** Carry the search on by some cells; true when it is finished. */
+  private spread(near: Uint16Array, Q: Int32Array, ox: number, oz: number, f: { a: number; b: number }, cells: number) {
+    const W = this.W, WW = W * W; let { a, b } = f; const end = a + cells;
+    while (a < b && a < end) { const k = Q[a++], d = near[k] + 1, l = (k / WW) | 0, r = k - l * WW, j = (r / W) | 0, i = r - j * W, c = (oz + j) * N + ox + i, h = this.hgt[l][c]; for (let q = -1; q < 4; q++) { const ni = q < 0 ? i : i + DX[q], nj = q < 0 ? j : j + DZ[q]; if (ni < 0 || nj < 0 || ni >= W || nj >= W) continue; const X = ox + ni, Z = oz + nj; if (X < 0 || Z < 0 || X >= N || Z >= N) continue; const n = Z * N + X, m = this.has[n]; for (let e = 0; e < LAYERS; e++) if (m & (1 << e) && !this.stop[e][n] && Math.abs(this.hgt[e][n] - h) < 78 && !this.shut(l, c, e, n)) { const t = (e * W + nj) * W + ni; if (near[t] === NONE) { near[t] = q < 0 ? d - 1 : d; Q[b++] = t; } } } }
+    f.a = a; f.b = b; return a >= b;
   }
   /** Sides of a cell that a rail closes without filling the cell: 1 east, 2 west, 4 south, 8 north. */
   private cut = Array.from({ length: LAYERS }, () => new Uint8Array(N * N));
@@ -140,11 +158,22 @@ export class Space {
   }
 
   /** Distances to one goal over the whole district, for the guide arrow. */
-  private goal: Uint16Array[] | null = null; private goalAt = '';
+  private goal: Uint16Array[] | null = null; private goalAt = ''; private wide = { a: 0, b: 0 };
   aim(x: number, y: number, z: number) {
-    const key = `${x},${y},${z}`; if (key === this.goalAt) return; this.goalAt = key; const F = (this.goal ??= Array.from({ length: LAYERS }, () => new Uint16Array(N * N))), Q = this.queue; for (const f of F) f.fill(NONE); let a = 0, b = 0; const s = this.cell(x, z), l0 = this.layer(x, z, y);
-    for (const o of [0, 1, -1, N, -N, N + 1, N - 1, 1 - N, -1 - N]) { if (o && (!this.free(l0, s + o) || Math.abs(this.hgt[l0][s + o] - this.hgt[l0][s]) > 78 || this.shut(l0, s, l0, s + o))) continue; F[l0][s + o] = 0; Q[b++] = l0 * N * N + s + o; }
-    while (a < b) { const k = Q[a++], c = k % (N * N), l = Math.floor(k / (N * N)), d = F[l][c] + 1, h = this.hgt[l][c], X = c % N, Z = Math.floor(c / N); if (X < 1 || Z < 1 || X > N - 2 || Z > N - 2 || b > Q.length - 40) continue; for (const o of [0, 1, -1, N, -N]) { const n = c + o, m = this.has[n]; if (m === 1) { if (F[0][n] === NONE && !this.stop[0][n] && Math.abs(this.hgt[0][n] - h) < 78) { F[0][n] = d; Q[b++] = n; } } else for (let e = 0; e < LAYERS; e++) if (m & (1 << e) && F[e][n] === NONE && !this.stop[e][n] && Math.abs(this.hgt[e][n] - h) < 78 && !this.shut(l, c, e, n)) { F[e][n] = o ? d : d - 1; Q[b++] = e * N * N + n; } } }
+    const key = `${x},${y},${z}`; if (key === this.goalAt) return; this.goalAt = key; this.soon = null; const F = (this.goal ??= this.sheet()); this.back ??= this.sheet(); this.wideQ ??= new Int32Array(this.queue.length); for (const f of F) f.fill(NONE); this.wide.a = 0; this.wide.b = this.sow(F, this.queue, x, y, z); this.grow(F, this.queue, this.wide, 1e9);
+  }
+  /** The same, spread over the coming frames. True when the arrows can be trusted; call it every frame. */
+  private soon: { key: string; F: Uint16Array[]; clean: number; f: { a: number; b: number }; x: number; y: number; z: number } | null = null; private back: Uint16Array[] | null = null; private wideQ: Int32Array | null = null;
+  aimSoon(x: number, y: number, z: number, cells = 9000): boolean {
+    const key = `${x},${y},${z}`; if (key === this.goalAt) return true; if (this.soon?.key !== key) this.soon = { key, F: (this.back ??= this.sheet()), clean: 0, f: { a: 0, b: 0 }, x, y, z };
+    const J = this.soon!, Q = (this.wideQ ??= new Int32Array(this.queue.length)); if (J.clean < LAYERS) { J.F[J.clean++].fill(NONE); if (J.clean === LAYERS) J.f.b = this.sow(J.F, Q, x, y, z); return false; }
+    if (!this.grow(J.F, Q, J.f, cells)) return false; this.back = this.goal; this.goal = J.F; this.goalAt = key; this.soon = null; return true;
+  }
+  private sheet() { return Array.from({ length: LAYERS }, () => new Uint16Array(N * N)); }
+  private sow(F: Uint16Array[], Q: Int32Array, x: number, y: number, z: number) { let b = 0; const s = this.cell(x, z), l0 = this.layer(x, z, y); for (const o of [0, 1, -1, N, -N, N + 1, N - 1, 1 - N, -1 - N]) { if (o && (!this.free(l0, s + o) || Math.abs(this.hgt[l0][s + o] - this.hgt[l0][s]) > 78 || this.shut(l0, s, l0, s + o))) continue; F[l0][s + o] = 0; Q[b++] = l0 * N * N + s + o; } return b; }
+  private grow(F: Uint16Array[], Q: Int32Array, f: { a: number; b: number }, cells: number) {
+    let { a, b } = f; const end = a + cells; while (a < b && a < end) { const k = Q[a++], c = k % (N * N), l = Math.floor(k / (N * N)), d = F[l][c] + 1, h = this.hgt[l][c], X = c % N, Z = Math.floor(c / N); if (X < 1 || Z < 1 || X > N - 2 || Z > N - 2 || b > Q.length - 40) continue; for (let q = 0; q < 5; q++) { const o = STEPS[q], n = c + o, m = this.has[n]; if (m === 1) { if (F[0][n] === NONE && !this.stop[0][n] && Math.abs(this.hgt[0][n] - h) < 78) { F[0][n] = d; Q[b++] = n; } } else for (let e = 0; e < LAYERS; e++) if (m & (1 << e) && F[e][n] === NONE && !this.stop[e][n] && Math.abs(this.hgt[e][n] - h) < 78 && !this.shut(l, c, e, n)) { F[e][n] = o ? d : d - 1; Q[b++] = e * N * N + n; } } }
+    f.a = a; f.b = b; return a >= b;
   }
   /** Can this spot be walked to from the last goal? */
   reachable(x: number, z: number, y: number) { const F = this.goal, l = this.layer(x, z, y), c = this.cell(x, z); return !!F && F[l][c] !== NONE; }

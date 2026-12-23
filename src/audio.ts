@@ -17,7 +17,7 @@ export class Sound {
   unlock() {
     if (this.ctx) { void this.ctx.resume(); return; }
     const c = (this.ctx = new AudioContext());
-    const comp = c.createDynamicsCompressor(); this.out = c.createGain(); this.out.gain.value = 1; this.master = c.createGain(); this.master.gain.value = 0.6; this.ears = c.createBiquadFilter(); this.ears.type = 'lowpass'; this.ears.frequency.value = 20000; this.out.connect(comp).connect(this.master).connect(this.ears).connect(c.destination); this.prepare(c); this.guns = new GunSound(c, this.master, this.out.gain); this.score = new Score(c, this.ears, this.tune);
+    const comp = c.createDynamicsCompressor(); this.out = c.createGain(); this.out.gain.value = 1; this.master = c.createGain(); this.master.gain.value = 0.6; this.ears = c.createBiquadFilter(); this.ears.type = 'lowpass'; this.ears.frequency.value = 20000; this.out.connect(comp).connect(this.master).connect(this.ears).connect(c.destination); this.prepare(c); this.guns = new GunSound(c, this.master, this.out.gain); this.score = new Score(c, this.ears, this.tune); setTimeout(() => this.room(), 1500); // the echo is made before anybody speaks, not while they do
     this.noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
     const d = this.noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     // Rain bed
@@ -122,23 +122,18 @@ export class Sound {
   roar(p: Vector3) { this.sample('groan', p, 1.6, 42, 0.52); this.sample('rage', p, 1.3, 42, 0.45); const n = this.at(p, 0.8, 40); if (n) this.tone(n, 'sine', 58, 29, 1.8, 0.8); }
   scream(p: Vector3) { this.sample('rage', p, 1.2, 20, 1.3); this.sample('rage', p, 0.7, 20, 1.62); }
   scuttle(p: Vector3) { const n = this.at(p, 0.5, 12); if (n) for (let i = 0; i < 6; i++) this.burst(n, 'bandpass', 3200, 2200, 0.025, 0.7, i * 0.07 + Math.random() * 0.03); }
-  /** The mimic calls in Thai when the browser has a voice for it; otherwise a hollow sob. */
-  plea(p: Vector3) {
-    const d = Math.hypot(p.x - this.ear.x, p.z - this.ear.z), voice = typeof speechSynthesis === 'undefined' ? undefined : speechSynthesis.getVoices().find((v) => v.lang.toLowerCase().startsWith('th'));
-    if (voice && this.ctx) { const u = new SpeechSynthesisUtterance(['ช่วยด้วยค่ะ', 'มีใครอยู่ไหม', 'ทางนี้ ช่วยด้วย'][Math.floor(Math.random() * 3)]); u.voice = voice; u.lang = 'th-TH'; u.pitch = 0.55 + Math.random() * 0.2; u.rate = 0.72; u.volume = Math.max(0.12, Math.min(0.8, 1 - d / 34)); speechSynthesis.speak(u); return; }
-    const n = this.at(p, 0.5, 16); if (n) for (const [i, f] of [420, 520, 390].entries()) this.tone(n, 'triangle', f, f * 0.7, 0.42, 0.6, i * 0.45);
-  }
   /** A recording by its address; null when it is not there or cannot be read. */
   async fetch(url: string): Promise<AudioBuffer | null> { for (let i = 0; i < 40 && !this.ctx; i++) await new Promise((r) => setTimeout(r, 250)); if (!this.ctx) return null; try { const r = await fetch(url); return r.ok && !/html/.test(r.headers.get('content-type') ?? '') ? await this.ctx.decodeAudioData(await r.arrayBuffer()) : null; } catch { return null; } }
   private hall: ConvolverNode | null = null;
   /** The tail of a big tiled room, shared by everything that needs one. */
   private room() { if (this.hall) return this.hall; const c = this.ctx!, n = c.sampleRate * 2.6, b = c.createBuffer(2, n, c.sampleRate); for (let k = 0; k < 2; k++) { const d = b.getChannelData(k); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3.2) * (i < c.sampleRate * 0.02 ? i / (c.sampleRate * 0.02) : 1); } this.hall = c.createConvolver(); this.hall.buffer = b; const g = c.createGain(); g.gain.value = 0.5; this.hall.connect(g).connect(this.out); return this.hall; }
   /** Somebody speaking: near (you or a friend), over the station's loudspeakers, or one of the dead calling from the dark. Returns a way to cut it short. */
-  speak(a: AudioBuffer, p: Vector3 | null, how: 'near' | 'station' | 'lure'): (() => void) | null {
-    if (!this.ctx) return null; const c = this.ctx, t = c.currentTime, s = c.createBufferSource(), g = c.createGain(), pan = c.createStereoPanner(), f = c.createBiquadFilter(), wet = c.createGain(); s.buffer = a; let v = how === 'station' ? 0.55 : how === 'lure' ? 1.35 : 1.6, d = 0;
-    if (p) { const dx = p.x - this.ear.x, dz = p.z - this.ear.z; d = Math.hypot(dx, dz); v *= 1 / (1 + (d / (how === 'lure' ? 15 : 12)) ** 2); if (d > 0.5) pan.pan.value = ((dx * Math.cos(this.ear.yaw) - dz * Math.sin(this.ear.yaw)) / d) * 0.8; } if (v < 0.02) return null;
-    if (how === 'station') { f.type = 'bandpass'; f.frequency.value = 1500; f.Q.value = 0.7; wet.gain.value = 0.9; } else { f.type = 'lowpass'; f.frequency.value = 13000 / (1 + d * 0.14); wet.gain.value = how === 'lure' ? 0.55 : 0.07; } if (how === 'lure') s.playbackRate.value = 0.93;
-    g.gain.value = v; s.connect(f).connect(g); g.connect(pan).connect(this.out); g.connect(wet).connect(this.room()); s.start(); if (how !== 'station') this.score?.duck(a.duration, how === 'lure' ? 0.7 : 0.55); return () => { g.gain.setTargetAtTime(0, c.currentTime, 0.03); s.stop(Math.max(t, c.currentTime) + 0.15); };
+  speak(a: AudioBuffer, p: Vector3 | null, how: 'near' | 'station' | 'lure' | 'ghost'): (() => void) | null {
+    if (!this.ctx) return null; const c = this.ctx, t = c.currentTime, s = c.createBufferSource(), g = c.createGain(), pan = c.createStereoPanner(), f = c.createBiquadFilter(), wet = c.createGain(); s.buffer = a; const dead = how === 'lure' || how === 'ghost'; let v = how === 'station' ? 0.5 : how === 'lure' ? 1.35 : how === 'ghost' ? 0.8 : 1.35, d = 0;
+    if (p) { const dx = p.x - this.ear.x, dz = p.z - this.ear.z; d = Math.hypot(dx, dz); v *= 1 / (1 + (d / (dead ? 15 : 12)) ** 2); if (d > 0.5) pan.pan.value = ((dx * Math.cos(this.ear.yaw) - dz * Math.sin(this.ear.yaw)) / d) * 0.8; } if (v < 0.02) return null;
+    if (how === 'station') { f.type = 'bandpass'; f.frequency.value = 1500; f.Q.value = 0.7; wet.gain.value = 0.9; } else { f.type = 'lowpass'; f.frequency.value = 13000 / (1 + d * 0.14); wet.gain.value = how === 'lure' ? 0.95 : how === 'ghost' ? 0.5 : 0.16; }
+    if (dead) { s.playbackRate.value = 0.84 + Math.random() * 0.06; const s2 = c.createBufferSource(), g2 = c.createGain(), p2 = c.createStereoPanner(); /* a second mouth, lower and late, from the other side */ s2.buffer = a; s2.playbackRate.value = s.playbackRate.value * 0.79; g2.gain.value = how === 'ghost' ? 0.3 : 0.22; p2.pan.value = -pan.pan.value || 0.6; s2.connect(g2).connect(p2).connect(g); s2.start(t + 0.11); s.onended = () => s2.stop(c.currentTime + 1.2); } else if (how === 'station') { /* a tired tape */ s.playbackRate.value = 0.95; s.playbackRate.linearRampToValueAtTime(0.9, t + a.duration * 1.1); }
+    g.gain.value = v; s.connect(f).connect(g); g.connect(pan).connect(this.out); g.connect(wet).connect(this.room()); s.start(); if (how !== 'station') this.score?.duck(a.duration * (dead ? 1.25 : 1), dead ? 0.3 : 0.6); return () => { g.gain.setTargetAtTime(0, c.currentTime, 0.03); s.stop(Math.max(t, c.currentTime) + 0.15); };
   }
   splash(p: Vector3 | null, v = 0.2) { const n = this.at(p, v); if (n) this.burst(n, 'bandpass', 700, 1700, 0.22, 1); }
   /** One stride: boot or water, then the kit shifting on the body. */

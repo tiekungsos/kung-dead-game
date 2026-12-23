@@ -1,0 +1,8 @@
+// Debug: play `mins` of a match at speed with the clock faked, and list everything that was said and when.
+export async function run(mins = 4, mode = 'stand') {
+  const k = kd, P = k.P, said = []; let t = performance.now(); const real = performance.now.bind(performance), t0 = t; await k.talk.ready('rescue');
+  performance.now = () => t; const st = window.setTimeout, q = []; const S = k.sound, sp = S.speak; const T = k.talk, cue = T.cue.bind(T); T.cue = (w, c, o = {}) => { const i = cue(w, c, o); if (i >= 0) said.push([Math.round((t - t0) / 1000), (o.key === 'ghost' ? 'ghost:' : '') + w, c]); return i; };
+  S.speak = () => () => {}; k.setUp(mode); k.god(false); k.swap(2);
+  try { for (let i = 0; i < mins * 60 * 30; i++) { t += 1000 / 30; P.hp = Math.max(P.hp, 40); const z = k.zs.filter((z) => z.hp > 0 && z.far < 22 && (z.state === 'chase' || z.state === 'attack')).sort((a, b) => a.far - b.far)[0]; if (z) { const dx = z.x - P.pos.x, dz = z.z - P.pos.z; P.yaw = Math.atan2(-dx, -dz); P.pitch = Math.atan2(z.y + 1.2 - P.pos.y - 1.6, Math.hypot(dx, dz)); k.trigger(i % 20 < 12); } else k.trigger(false); if (i % 900 === 450) { k.arsenal.count.frag = 2; k.toss(); } if (i % 300 === 0) { k.arsenal.bag.rifle = 120; } k.keys[i % 200 < 90 ? 'add' : 'delete']('KeyW'); k.tick(1 / 30); if (i % 600 === 0) await new Promise((r) => st(r, 0)); } } finally { performance.now = real; S.speak = sp; delete T.cue; k.god(true); k.trigger(false); k.keys.delete('KeyW'); }
+  const n = {}; for (const [, w, c] of said) { const g = w.startsWith('ghost') ? 'ghost' : w.startsWith('lure') ? 'lure' : w === 'station' ? 'station' : 'survivor'; n[g] = (n[g] ?? 0) + 1; } return { mode, mins, n, said: said.map((q) => q.join(' ')) };
+}
