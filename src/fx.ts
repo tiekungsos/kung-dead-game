@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { WATER } from './space';
 
-const MAXP = 1400, MAXR = 90, MAXC = 70, MAXD = 90;
+const MAXP = 2200, MAXR = 90, MAXC = 70, MAXD = 90;
 /** Particle looks: round glow, billowing smoke, burning gas, torn droplet, solid chip. */
 const DOT = 0, SMOKE = 1, FIRE = 2, DROP = 3, CHIP = 4;
 export type Surface = 'stone' | 'metal' | 'wood';
@@ -85,6 +85,13 @@ export class Fx {
   blood(p: THREE.Vector3, d: THREE.Vector3, n: number) {
     for (let i = 0; i < 2 + n * 0.25; i++) this.particle(p, d.x * (0.8 + Math.random()) + (Math.random() - 0.5) * 0.7, 0.25 + Math.random() * 0.5, d.z * (0.8 + Math.random()) + (Math.random() - 0.5) * 0.7, 0.11, 0.008, 0.009, 0.5, 0.13 + Math.random() * 0.12, 0.22 + Math.random() * 0.2, 1.5, SMOKE, 4, 3);
     for (let i = 0; i < n * 1.6; i++) { const k = 1 + Math.random() * 4.5; this.particle(p, d.x * k + (Math.random() - 0.5) * 2, d.y * k + Math.random() * 1.9, d.z * k + (Math.random() - 0.5) * 2, 0.085, 0.004, 0.006, 0.95, 0.018 + Math.random() ** 3 * 0.075, 0.5 + Math.random() * 0.4, 10, DROP); }
+  }
+  /** Blood under pressure: a thick jet that breaks into drops. */
+  jetBlood(p: THREE.Vector3, d: THREE.Vector3, v: number, n: number) { for (let i = 0; i < n; i++) { const k = v * (0.75 + Math.random() * 0.5); this.particle(p, d.x * k + (Math.random() - 0.5) * 0.5, d.y * k + (Math.random() - 0.5) * 0.5, d.z * k + (Math.random() - 0.5) * 0.5, 0.12, 0.005, 0.007, 1, 0.022 + Math.random() ** 2 * 0.05, 0.6 + Math.random() * 0.5, 9.8, DROP); } }
+  /** A body coming apart: red fog that hangs, and drops thrown every way. */
+  rend(p: THREE.Vector3, d: THREE.Vector3, k: number) {
+    for (let i = 0; i < 9 * k; i++) this.particle(p, d.x * 1.6 + (Math.random() - 0.5) * 3.2, d.y + Math.random() * 1.8, d.z * 1.6 + (Math.random() - 0.5) * 3.2, 0.07, 0.004, 0.005, 0.55, 0.22 + Math.random() * 0.26, 0.5 + Math.random() * 0.7, 1.1, SMOKE, 3.4, 3.4);
+    for (let i = 0; i < 46 * k; i++) { const a = Math.random() * 6.28, e = Math.random(), v = 1.5 + Math.random() * 5.5; this.particle(p, Math.cos(a) * v * (1 - e * 0.5) + d.x * 2.4, e * v + 0.6, Math.sin(a) * v * (1 - e * 0.5) + d.z * 2.4, 0.1, 0.004, 0.006, 1, 0.02 + Math.random() ** 3 * 0.1, 0.7 + Math.random() * 0.6, 10, DROP); }
   }
   /** Bullet striking the street: dust, chips, sparks on metal, and a lasting hole. */
   impact(p: THREE.Vector3, nrm: THREE.Vector3, kind: Surface) {

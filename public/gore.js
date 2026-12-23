@@ -1,0 +1,10 @@
+// Debug: film strips of a zombie coming apart. `await (await import('/gore.js')).go('arm' | 'leg' | 'head' | 'burst' | 'blast' | 'shotgun')`
+import { strip } from '/strip.js';
+const k = window.kd; let z = null; const V = k.P.pos.constructor;
+function one(skin = 'office', d = 4) { k.setUp('zone'); k.god(true); k.P.third = false; k.P.view = 0; k.keys.clear(); z = null; for (let i = 0; i < 900 && !z; i++) { k.P.pos.set(-88, 6.6, 1); k.tick(1 / 60); z = k.zs.find((q) => q.kind === 'drowned' && (skin === '*' || q.skin === skin) && ['chase', 'lure'].includes(q.state)) ?? (i > 500 ? k.zs.find((q) => ['chase', 'lure'].includes(q.state) && !q.elite && q.kind !== 'climber') : null); } Object.assign(z, { x: -88 + d, z: 1, y: 6.6, yaw: -1.57, state: 'chase', hp: 100, mask: 0, blood: 0.2, age: 2 }); }
+export async function go(what, { n = 16, every = 5, cols = 8, near = 0, gun = 2 } = {}) {
+  const D = new V(1, 0.05, 0.1), hit = (part, dmg) => k.damage(z, part, dmg, D, new V(z.x, z.y + (part === 'head' ? 1.6 : part[0] === 'l' ? 0.5 : 1.2), z.z)); const log = [];
+  await strip({ n, every, cols, crop: 0.72, body: true, light: 1.25, setup: () => { one('*'); k.swap(gun); for (let i = 0; i < 20; i++) { k.zs.splice(0, k.zs.length, z); k.P.pos.set(-88, 6.6, 1); k.P.yaw = -1.57; k.tick(1 / 60); } }, eye: () => ({ at: [-86.6 + near, 8.0, 3.4 - near * 0.9], to: [-83.6, 7.35, 1.1], fov: 52, torch: [-87, 8.8, 3], power: 20 }), act: (i) => { k.zs.splice(0, k.zs.length, z); k.P.pos.set(-88, 6.6, 1); k.P.vel.set(0, 0, 0); k.P.yaw = -1.57;
+    if (i === 6) { if (what === 'arm') hit('armR', 70); if (what === 'leg') hit('legL', 70); if (what === 'head') { z.hp = 30; hit('head', 70); } if (what === 'burst') { z.rip = 1; hit('body', 200); } if (what === 'gone') { z.rip = 2; hit('body', 200); } if (what === 'blast') { k.explodeAt(new V(z.x - 0.7, z.y + 0.4, z.z + 0.4)); } if (what === 'shotgun') for (let q = 0; q < 8; q++) hit(q % 3 ? 'body' : 'armR', 27); } if (i % every === 0) log.push(z.mask + ':' + k.gibs.count); } });
+  return log.join(' ');
+}

@@ -110,6 +110,9 @@ export class Sound {
   pickup(k: 'ammo' | 'med' | 'arm') { this.sample(k === 'ammo' ? 'magin' : k === 'med' ? 'cloth' : 'gear', null, 0.8); if (k === 'med') this.sample('gear', null, 0.4); }
   casing(p: Vector3, wet: boolean, shell: boolean) { const n = this.at(p, wet ? 0.05 : 0.1, 6); if (!n) return; if (wet) { this.burst(n, 'bandpass', 1500, 900, 0.05, 1); return; } const f = shell ? 1300 : 4300 + Math.random() * 1500; for (let i = 0; i < 3; i++) this.tone(n, 'sine', f * (1 + i * 0.02), f * 0.98, shell ? 0.03 : 0.07, 1 / (i + 1), i * (0.07 - i * 0.012)); }
   impact(p: Vector3, metal: boolean) { this.sample(metal ? 'ping' : 'chip', p, metal ? 0.4 : 0.5, 13); }
+  /** Flesh giving way: a wet tear, and the crack of what was inside it. */
+  rip(p: Vector3, k = 0.75) { this.sample('gore', p, k, 18); this.sample('skull', p, k * 0.55, 14); const n = this.at(p, 0.6 * k, 14); if (n) this.burst(n, 'bandpass', 900, 260, 0.16, 0.8); }
+  slap(p: Vector3, k: number) { if (k > 0.05) this.sample('flesh', p, k, 11); }
   hit(p: Vector3, head = false) { this.sample(head ? 'skull' : 'flesh', p, head ? 0.95 : 0.7, 18); }
   /** Quiet confirmation under the gunfire: a tick for a hit, a lower knock for a kill. */
   ding(dead = false) { this.sample(dead ? 'down' : 'tick', null, dead ? 0.3 : 0.17); }

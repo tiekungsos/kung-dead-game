@@ -55,9 +55,12 @@ export class HordeModel {
   moves: Partial<Record<Clip, { speed: number; seconds: number }>> = {};
   loops(c: Clip) { return c === 'walk' || c === 'run' || c === 'crawl' || c[1] === '_'; }
   sets = new Map<Skin, Set_>();
+  /** For taking bodies apart: each limb's first bone and the one it hangs from, which way it points and how long it is, as modelled. */
+  limbBone: number[] = []; cutBone: number[] = []; limbDir: THREE.Vector3[] = []; limbLong: number[] = [];
+  boneAt(bone: number, row: number, out: THREE.Matrix4) { return out.fromArray(this.bones, (Math.floor(row) * this.jointCount + bone) * 16); }
   source!: THREE.Object3D; // un-instanced copy, reused for the placeholder player body
   gltfClips: THREE.AnimationClip[] = [];
-  bones!: Float32Array; /** first spare row, posed at run time by Bodies */ extra = 0; parent: number[] = []; private boneTex!: THREE.DataTexture; names: string[] = []; private limbOf: number[] = []; private cuts: THREE.Vector3[] = []; private shadows = false; private dir = '';
+  bones!: Float32Array; /** first spare row, posed at run time by Bodies */ extra = 0; parent: number[] = []; private boneTex!: THREE.DataTexture; names: string[] = []; private limbOf: number[] = []; cuts: THREE.Vector3[] = []; private shadows = false; private dir = '';
   joints!: Float32Array; // world-of-model joint positions, per frame
   jointCount = 0;
   private capsules: [Part, number, number, number, number][] = [];
@@ -115,6 +118,8 @@ export class HordeModel {
     });
     this.cuts = LIMB_KEYS.map((k) => new THREE.Vector3().setFromMatrixPosition(m.copy(skel.boneInverses[at(LIMB_ROOT[k])]).invert()));
 
+    this.limbBone = LIMB_KEYS.map((k) => at(LIMB_ROOT[k])); this.cutBone = this.limbBone.map((i) => this.parent[i]); const rest = (i: number) => new THREE.Vector3().setFromMatrixPosition(m.copy(skel.boneInverses[i]).invert());
+    LIMB_KEYS.forEach((k, i) => { const d = rest(at({ armL: 'LeftHand', armR: 'RightHand', legL: 'LeftFoot', legR: 'RightFoot', head: 'head_end' }[k])).sub(this.cuts[i]); this.limbLong.push(d.length() + (k === 'head' ? -0.09 : k[0] === 'a' ? 0.09 : 0.03)); this.limbDir.push(d.normalize()); });
     this.addKind('drowned', skins);
   }
 
@@ -151,10 +156,10 @@ export class HordeModel {
       if (level === 2) mat.normalMap = null;
       const patch = (s: THREE.WebGLProgramParametersWithUniforms) => {
         s.uniforms.boneMap = { value: tex };
-        s.uniforms.cuts = { value: cuts };
+        s.uniforms.cuts = { value: cuts }; s.uniforms.cutBone = { value: [...this.limbBone, 0] };
         s.vertexShader = s.vertexShader
           .replace('#include <common>', `#include <common>
-            uniform highp sampler2D boneMap; uniform vec3 cuts[6];
+            uniform highp sampler2D boneMap; uniform vec3 cuts[6]; uniform float cutBone[6];
             attribute vec4 skinIndex; attribute vec4 skinWeight; attribute float limb;
             attribute vec3 iFrame; attribute vec4 iLook; attribute vec4 iDye; attribute float zone; varying vec4 vLook, vDye; varying float vCore, vZone; varying vec3 vRest;
             mat4 boneAt(float j, float row) { ivec2 p = ivec2(int(j) * 4, int(row));
@@ -167,7 +172,10 @@ export class HordeModel {
               objectTangent = mat3(pose) * objectTangent;
             #endif`)
           .replace('#include <begin_vertex>', `vec3 transformed = position; vRest = position; vLook = iLook; vDye = iDye; vZone = zone; vCore = limb == 1.0 || limb == 6.0 ? 1.0 : 0.0;
-            int l = int(limb); if (l > 0 && ((int(iLook.x) >> (l - 1)) & 1) == 1) transformed = cuts[l - 1];
+            int mk = int(iLook.x + .5), l = int(limb);
+            if (mk >= 256) { int k = 0; for (int i = 0; i < 6; i++) if (((mk >> i) & 1) == 1) { k = i; break; } if (l != k + 1) { transformed = cuts[k]; pose = boneAt(cutBone[k], iFrame.x); } }
+            else if (mk >= 64) pose = mat4(0.);
+            else if (l > 0 && ((mk >> (l - 1)) & 1) == 1) { transformed = cuts[l - 1]; if (l < 6) pose = boneAt(cutBone[l - 1], iFrame.x); }
             transformed = (pose * vec4(transformed, 1.0)).xyz;`);
         s.fragmentShader = s.fragmentShader
           .replace('#include <common>', '#include <common>\nvarying vec4 vLook, vDye; varying float vCore; varying vec3 vRest; float gGore, gFold, gMud;\n' + FLESH_COMMON)
@@ -202,16 +210,19 @@ export class HordeModel {
       if (mesh.castShadow) {
         const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
         depth.onBeforeCompile = (s) => {
-          s.uniforms.boneMap = { value: tex }; s.uniforms.cuts = { value: cuts };
+          s.uniforms.boneMap = { value: tex }; s.uniforms.cuts = { value: cuts }; s.uniforms.cutBone = { value: [...this.limbBone, 0] };
           s.vertexShader = s.vertexShader
             .replace('#include <common>', `#include <common>
-              uniform highp sampler2D boneMap; uniform vec3 cuts[6];
+              uniform highp sampler2D boneMap; uniform vec3 cuts[6]; uniform float cutBone[6];
               attribute vec4 skinIndex; attribute vec4 skinWeight; attribute float limb; attribute vec3 iFrame; attribute vec4 iLook;
               mat4 boneAt(float j, float row) { ivec2 p = ivec2(int(j) * 4, int(row));
                 return mat4(texelFetch(boneMap, p, 0), texelFetch(boneMap, p + ivec2(1,0), 0), texelFetch(boneMap, p + ivec2(2,0), 0), texelFetch(boneMap, p + ivec2(3,0), 0)); }`)
             .replace('#include <begin_vertex>', `vec3 transformed = position;
-              int l = int(limb); if (l > 0 && ((int(iLook.x) >> (l - 1)) & 1) == 1) transformed = cuts[l - 1];
               mat4 pose = boneAt(skinIndex.x,iFrame.x)*skinWeight.x + boneAt(skinIndex.y,iFrame.x)*skinWeight.y + boneAt(skinIndex.z,iFrame.x)*skinWeight.z + boneAt(skinIndex.w,iFrame.x)*skinWeight.w;
+              int mk = int(iLook.x + .5), l = int(limb);
+            if (mk >= 256) { int k = 0; for (int i = 0; i < 6; i++) if (((mk >> i) & 1) == 1) { k = i; break; } if (l != k + 1) { transformed = cuts[k]; pose = boneAt(cutBone[k], iFrame.x); } }
+            else if (mk >= 64) pose = mat4(0.);
+            else if (l > 0 && ((mk >> (l - 1)) & 1) == 1) { transformed = cuts[l - 1]; if (l < 6) pose = boneAt(cutBone[l - 1], iFrame.x); }
               transformed = (pose * vec4(transformed, 1.0)).xyz;`);
         };
         mesh.customDepthMaterial = depth;
