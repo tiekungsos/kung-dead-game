@@ -5,7 +5,7 @@ export type Level = 'low' | 'mid' | 'high' | 'ultra' | 'own';
 export interface Gfx { /** size of the picture in per cent of the normal one */ res: number; shadow: number; water: number; air: number; floor: number; edge: number; glow: number; crowd: number }
 export const READY: Record<'low' | 'mid' | 'high' | 'ultra', Gfx> = {
   low: { res: 100, shadow: 0, water: 0, air: 1, floor: 0, edge: 0, glow: 0, crowd: 1 },
-  mid: { res: 80, shadow: 1, water: 1, air: 1, floor: 0, edge: 1, glow: 1, crowd: 1 },
+  mid: { res: 80, shadow: 1, water: 1, air: 1, floor: 0, edge: 2, glow: 1, crowd: 1 },
   high: { res: 100, shadow: 2, water: 2, air: 2, floor: 1, edge: 2, glow: 1, crowd: 2 },
   ultra: { res: 125, shadow: 3, water: 3, air: 3, floor: 1, edge: 2, glow: 1, crowd: 3 },
 };
