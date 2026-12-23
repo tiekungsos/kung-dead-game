@@ -121,6 +121,8 @@ export class Bosses {
   constructor(private W: World) { this.arms = new Arms(W.scene, W.high); this.scars = new Scars(W.scene); this.loads = new Loads(W.scene, W.high); const at = (n: string) => W.model.names.indexOf(n); this.spine = at('Spine'); this.hand = at('RightHand'); this.head = at('Head'); }
   reset() { this.waves.length = 0; for (const f of this.flying) this.loads.give(f.k, f.o); this.flying.length = 0; this.sprouts.length = 0; for (const h of this.held.values()) this.loads.give(h.k, h.o); this.held.clear(); this.tips.clear(); this.scars.clear(); this.arms.begin(); this.arms.end(); }
 
+  /** Knock down whatever stands near, for those who may. */
+  shove(p: THREE.Vector3, r: number) { this.W.topple(p, r); }
   /** For whoever has to get out of the way: how close the next blow is, and what kind. */
   get danger() { const w = this.waves.find((q) => !q.hit && Math.abs(q.p.y - this.W.me.pos.y) < 1 && q.max > q.p.distanceTo(this.W.me.pos) && q.r < q.p.distanceTo(this.W.me.pos)); return { ring: w ? (w.p.distanceTo(this.W.me.pos) - w.r) / FULL : 9, rock: this.flying.find((f) => f.p.distanceTo(this.W.me.pos) < 14) ?? null, sprout: this.sprouts.find((s) => s.t < s.wait && Math.hypot(s.p.x - this.W.me.pos.x, s.p.z - this.W.me.pos.z) < 1.6) ?? null }; }
   /** Is it open to harm? How much more a hit does now. */

@@ -74,8 +74,8 @@ export class Fx {
 
   /** Burnt powder drifting from the muzzle, plus the odd unburnt grain. */
   muzzle(p: THREE.Vector3, d: THREE.Vector3, power: number) {
-    for (let i = 0; i < 2 + power * 2; i++) this.puff(p, d, 3.5 + Math.random() * 6 * power, 0.24 + Math.random() * 0.08, 0.2 + 0.08 * power, 0.07 + Math.random() * 0.07 * power, 0.4 + Math.random() * 0.6 * power, 5.5);
-    this.puff(p, d, 1.2 + Math.random(), 0.17, 0.1 + 0.05 * power, 0.1 + 0.1 * power, 1.5 + Math.random() * 1.2, 5, 0.35); // hangs in the wet air and thickens through a burst
+    for (let i = 0; i < 2 + power * 2; i++) this.puff(p, d, 3.5 + Math.random() * 6 * power, 0.24 + Math.random() * 0.08, 0.11 + 0.05 * power, 0.07 + Math.random() * 0.07 * power, 0.4 + Math.random() * 0.6 * power, 5.5);
+    this.puff(p, d, 1.2 + Math.random(), 0.15, 0.06 + 0.03 * power, 0.1 + 0.1 * power, 1.1 + Math.random() * 1.2, 5, 0.35); // hangs in the wet air and thickens through a burst
     for (const s of [-1, 1]) if (Math.random() < 0.6) this.particle(p, d.x * 2 - d.z * s * 4, d.y * 2 + 0.6, d.z * 2 + d.x * s * 4, 0.26, 0.25, 0.24, 0.16, 0.06, 0.22 + Math.random() * 0.2, 0, SMOKE, 6, 6); // gas thrown sideways by the brake
     for (let i = 0; i < 2 + power * 4; i++) this.particle(p, d.x * 11 + (Math.random() - 0.5) * 5, d.y * 11 + (Math.random() - 0.5) * 5, d.z * 11 + (Math.random() - 0.5) * 5, 7, 3.4, 0.9, 1, 0.007 + Math.random() * 0.009, 0.05 + Math.random() * 0.13, 5, DOT, 0, 3);
   }
@@ -123,7 +123,7 @@ export class Fx {
   /** where real water takes the push instead of a painted ring */ wave: ((x: number, z: number, s: number) => void) | null = null;
   ripple(x: number, z: number, s: number) { if (this.wave) { this.wave(x, z, s); return; } const r = this.ring[this.ringNext]; this.ringNext = (this.ringNext + 1) % MAXR; r.x = x; r.z = z; r.t = 0; r.s = s; }
 
-  private light(p: THREE.Vector3, color: number, power: number, len: number) {
+  light(p: THREE.Vector3, color: number, power: number, len: number) {
     const f = this.flashes[0].t <= this.flashes[1].t ? this.flashes[0] : this.flashes[1]; f.light.color.set(color); f.light.position.copy(p); f.t = f.len = len; f.power = power;
   }
   core(p: THREE.Vector3) {
