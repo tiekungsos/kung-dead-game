@@ -119,6 +119,10 @@ export class Sound {
   whistle(p: Vector3) { const n = this.at(p, 0.55, 30); if (!n) return; const c = this.ctx!; for (const [f, g] of [[2380, 0.5], [2890, 0.4], [5270, 0.1]] as const) for (const [d, l] of [[0, 0.28], [0.34, 0.75]] as const) { const t = c.currentTime + d, o = c.createOscillator(), a = c.createGain(), w = c.createOscillator(), wg = c.createGain(); o.frequency.value = f; w.frequency.value = 38; wg.gain.value = 95; w.connect(wg).connect(o.frequency); a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(g, t + 0.02); a.gain.setValueAtTime(g, t + l - 0.05); a.gain.linearRampToValueAtTime(0, t + l); o.connect(a).connect(n); o.start(t); w.start(t); o.stop(t + l); w.stop(t + l); this.voices++; o.onended = () => this.voices--; } this.burst(n, 'highpass', 4000, 3500, 0.9, 0.12); }
   /** A small engine asked for everything at once. */
   rev(p: Vector3) { const n = this.at(p, 0.5, 16); if (!n) return; for (const [d, l, a, b] of [[0, 0.5, 70, 210], [0.45, 1.1, 120, 330]]) { this.tone(n, 'sawtooth', a, b, l, 0.4, d); this.tone(n, 'square', a / 2, b / 2, l, 0.3, d); this.burst(n, 'bandpass', a * 5, b * 5, l, 0.4, d); } }
+  /** A big lamp struck: the relay, then the hum of it. */
+  relay(p: Vector3) { const n = this.at(p, 0.9, 40); if (!n) return; this.burst(n, 'lowpass', 1300, 90, 0.3, 1); this.tone(n, 'sine', 62, 40, 0.5, 0.7); this.tone(n, 'sawtooth', 100, 100, 5, 0.035); this.tone(n, 'sawtooth', 200.7, 200.7, 5, 0.02); }
+  /** Your own heart, for some seconds. */
+  heart(secs: number) { const n = this.at(null, 0.8); if (n) for (let t = 0; t < secs; t += 0.78) { this.tone(n, 'sine', 62, 34, 0.17, 1, t); this.tone(n, 'sine', 54, 30, 0.15, 0.7, t + 0.24); } }
   hiss(p: Vector3) { this.sample('hiss', p, 0.7, 12); }
   /** Flesh giving way: a wet tear, and the crack of what was inside it. */
   rip(p: Vector3, k = 0.75) { this.sample('gore', p, k, 18); this.sample('skull', p, k * 0.55, 14); const n = this.at(p, 0.6 * k, 14); if (n) this.burst(n, 'bandpass', 900, 260, 0.16, 0.8); }
