@@ -10,7 +10,7 @@ import { Referee } from './referee.mjs'; import { isMode, tally } from './modes.
 export const SEATS = 8;
 /** Seconds. `load` is for people whose page is still fetching the city; `ready` for people who do not press the button. */
 export const WAIT = { arrive: 90, ready: 60, load: 150, back: 45, empty: 30, lobby: 12, after: 90 };
-const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ', BIGGEST = 64 * 1024, HEROES = ['rescue', 'police', 'rider', 'auntie'], GUNS = ['pistol', 'smg', 'rifle', 'shotgun'];
+const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ', BIGGEST = 64 * 1024, HEROES = ['rescue', 'police', 'rider', 'auntie'], GUNS = ['revolver', 'smg', 'rifle', 'shotgun', 'ak', 'sniper', 'crossbow'];
 /** @type {Map<string, Room>} casual rooms by code, platform matches by '#' + session id: the two can never be mixed up. */
 const rooms = new Map();
 /** Set by attach() when this server belongs to the platform. */
@@ -104,7 +104,7 @@ function watch(room, seat, b) {
   const r = room.ref; if (!r || r.over) return; if (b[0] === 2 && b.length >= 34) return r.place(seat.id, b.readFloatBE(2), b.readFloatBE(6), b.readFloatBE(10), (b[23] & 1) === 1);
   if (b[0] !== 1 || b.length < 22) return; const n = b.readUInt16BE(20); for (let i = 0, o = 22; i < n && o + 15 <= b.length; i++, o += 15) r.move(b.readUInt16BE(o), b.readInt16BE(o + 2) / 60, b.readInt16BE(o + 4) / 60); r.step(b[6]); if (r.over) room.end();
 }
-const GAME = new Set(['shot', 'slash', 'throw', 'shell', 'barrel', 'hits', 'burn', 'shock', 'do', 'rouse', 'clear', 'talk']), CLAIMS = new Set(['wkill', 'wtake', 'wtask']);
+const GAME = new Set(['shot', 'slash', 'throw', 'shell', 'barrel', 'hits', 'burn', 'shock', 'do', 'rouse', 'clear', 'talk', 'breach', 'gas', 'skill']), CLAIMS = new Set(['wkill', 'wtake', 'wtask']);
 function hear(sock, data, binary) {
   const { room, seat } = sock;
   if (binary) { if (!room || seat.sock !== sock || data.length < 2) return; const b = Buffer.from(data); b[1] = seat.id; if (b[0] === 1 && room.leader !== seat.id) return; watch(room, seat, b); for (const p of room.seats.values()) if (p !== seat && p.sock) send(p.sock, b); return; }

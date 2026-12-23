@@ -3,7 +3,7 @@
 // `public/shots` replaces a weapon's takes as soon as it has loaded (built by art/tools/make_shots.py).
 import type { GunId as AnyGun } from './guns';
 /** The flame thrower and the arc gun make their own noise in audio.ts. */
-type GunId = Exclude<AnyGun, 'flamer' | 'arc' | 'minigun' | 'saw'>;
+type GunId = Exclude<AnyGun, 'flamer' | 'arc' | 'minigun' | 'saw' | 'crossbow'>;
 
 interface Recipe { blast: number; crack: number; body: number; bodyLen: number; bright: number; sub: number; subHz: number; subLen: number; mech: number[]; metal: number; drive: number; tail: number; gain: number }
 const R: Record<'boom' | GunId, Recipe> = {
@@ -13,12 +13,16 @@ const R: Record<'boom' | GunId, Recipe> = {
   rifle: { blast: 0.8, crack: 0.75, body: 1, bodyLen: 0.062, bright: 7600, sub: 0.75, subHz: 78, subLen: 0.09, mech: [24, 52], metal: 0.36, drive: 3.4, tail: 0.75, gain: 0.92 },
   shotgun: { blast: 1.9, crack: 0.15, body: 1.15, bodyLen: 0.125, bright: 4300, sub: 1.15, subHz: 58, subLen: 0.17, mech: [], metal: 0, drive: 3.8, tail: 1, gain: 1.05 },
   lmg: { blast: 1.05, crack: 0.7, body: 1.05, bodyLen: 0.07, bright: 6300, sub: 0.95, subHz: 68, subLen: 0.1, mech: [20, 44, 61], metal: 0.55, drive: 3.7, tail: 0.85, gain: 0.98 },
+  ak: { blast: 0.95, crack: 0.65, body: 1.1, bodyLen: 0.072, bright: 6400, sub: 0.9, subHz: 70, subLen: 0.1, mech: [28, 62], metal: 0.5, drive: 3.6, tail: 0.85, gain: 0.96 },
+  revolver: { blast: 0.9, crack: 0.45, body: 1, bodyLen: 0.075, bright: 6000, sub: 0.85, subHz: 76, subLen: 0.1, mech: [], metal: 0, drive: 3.3, tail: 0.8, gain: 1 },
+  sniper: { blast: 1.5, crack: 0.95, body: 1.2, bodyLen: 0.1, bright: 7000, sub: 1.15, subHz: 60, subLen: 0.16, mech: [], metal: 0, drive: 3.9, tail: 1.3, gain: 1.1 },
+  double: { blast: 2.2, crack: 0.12, body: 1.25, bodyLen: 0.15, bright: 3900, sub: 1.3, subHz: 52, subLen: 0.2, mech: [], metal: 0, drive: 4, tail: 1.1, gain: 1.12 },
   launcher: { blast: 3.4, crack: 0, body: 0.5, bodyLen: 0.09, bright: 1500, sub: 1.25, subHz: 74, subLen: 0.16, mech: [95], metal: 0.45, drive: 1.9, tail: 0.35, gain: 0.95 },
   boom: { blast: 6.5, crack: 0.1, body: 1.4, bodyLen: 0.42, bright: 2600, sub: 1.7, subHz: 42, subLen: 0.5, mech: [], metal: 0, drive: 4.2, tail: 1.5, gain: 1.15 },
 };
 const TAKES = 5;
 /** Real shots are one tall spike; pushing them into the soft clipper brings up the body, as a mastered recording would. */
-const PUSH: Partial<Record<GunId | 'boom', number>> = { pistol: 2.1, smg: 1.9, rifle: 2.3, shotgun: 3.6, lmg: 2.4 };
+const PUSH: Partial<Record<GunId | 'boom', number>> = { pistol: 2.1, smg: 1.9, rifle: 2.3, shotgun: 3.6, lmg: 2.4, ak: 2.4, revolver: 2.5, sniper: 2.9, double: 3.7 };
 
 function render(sr: number, r: Recipe) {
   const v = () => 1 + (Math.random() - 0.5) * 0.16, dur = Math.max(0.2, r.bodyLen * 5 + r.subLen * 2 + (r.mech.length ? r.mech[r.mech.length - 1] / 1000 + 0.09 : 0)), n = Math.ceil(dur * sr), x = new Float32Array(n);

@@ -4,7 +4,7 @@ import { L } from './lang';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { loadGlb } from './load';
 import { Spring } from './viewmodel';
-import type { GunId } from './guns';
+import { short, type GunId } from './guns';
 
 import { FLESH_COMMON, FLESH_LIGHT, FLESH_NORMAL, FLESH_ROUGH } from './skin';
 
@@ -22,7 +22,7 @@ export interface Stance { gun?: GunId; aim?: number; sprint?: number; twist?: nu
 /** Cuts from the right, from above, from the left, and a throw. */
 export type Blow = 'h_cut' | 'h_chop' | 'h_backcut' | 'h_throw'; export const BLOWS: Blow[] = ['h_cut', 'h_chop', 'h_backcut'];
 /** Where the weapon hangs: distance from its origin back to the butt; 0 for one held out in both hands, -1 for one carried at the hip. */
-const BUTT: Record<GunId, number> = { pistol: 0, smg: 0.21, rifle: 0.3, shotgun: 0.42, lmg: 0.43, launcher: 0.29, flamer: 0.25, arc: 0.31, minigun: -1, saw: -1 };
+const BUTT: Record<GunId, number> = { pistol: 0, smg: 0.21, rifle: 0.3, shotgun: 0.42, lmg: 0.43, launcher: 0.29, flamer: 0.25, arc: 0.31, minigun: -1, saw: -1, ak: 0.3, revolver: 0, sniper: 0.4, double: 0.2, crossbow: 0.3 };
 /** The boots reach this far under the ankle. */
 const SOLE = 0.08;
 const MOVES = ['h_walk', 'h_jog', 'h_run', 'h_ready', 'h_back', 'h_rev', 'h_left', 'h_right', 'h_creep'] as const; type Step = (typeof MOVES)[number];
@@ -89,7 +89,7 @@ export class Hero {
     { const off = wrap(yaw - this.face), hold = 0.62 * (1 - m) * (1 - low * 0.5); if (Math.abs(off) > hold || this.turning) { this.turning = Math.abs(off) > 0.06; this.face += off * k(m > 0.3 ? 16 : 7); } const now = wrap(yaw - this.face), cap = 0.95; if (Math.abs(now) > cap) this.face = yaw - Math.sign(now) * cap; }
     // --- the trunk follows the feet: speeding up leans into it, stopping sits back, a bend leans inward
     const af = clamp(((vel.x - this.was.x) * ahead.x + (vel.z - this.was.z) * ahead.z) * inv * 0.014, -0.24, 0.22), as = clamp(((vel.x - this.was.x) * right.x + (vel.z - this.was.z) * right.z) * inv * 0.012, -0.2, 0.2), wy = wrap(yaw - this.wasYaw) * inv; this.was.copy(vel); this.wasYaw = yaw;
-    const lf = this.swayF.step(dt, af), ls = this.swayS.step(dt, as - clamp(wy * speed * 0.011, -0.13, 0.13)), hurt = this.wince.step(dt), kick = this.jolt.step(dt, st.kick ?? 0); this.long += ((id === 'pistol' ? 0 : BUTT[id] < 0 ? 0.35 : 1) - this.long) * k(8); this.turnIn += ((st.twist ?? 0) - this.turnIn) * k(22); this.crouch += (low - this.crouch) * k(16); this.glide += ((st.slide ?? 0) - this.glide) * k(st.slide ? 14 : 8);
+    const lf = this.swayF.step(dt, af), ls = this.swayS.step(dt, as - clamp(wy * speed * 0.011, -0.13, 0.13)), hurt = this.wince.step(dt), kick = this.jolt.step(dt, st.kick ?? 0); this.long += ((short(id) ? 0 : BUTT[id] < 0 ? 0.35 : 1) - this.long) * k(8); this.turnIn += ((st.twist ?? 0) - this.turnIn) * k(22); this.crouch += (low - this.crouch) * k(16); this.glide += ((st.slide ?? 0) - this.glide) * k(st.slide ? 14 : 8);
     // --- in the air and down again: the leap follows the height really reached, the landing takes as long as knees need
     const vy = (p.y - this.wasY) * inv; this.vy += (vy - this.vy) * k(30); this.wasY = p.y; if (aloft && this.landT > 0) { if (this.landT > 0.12) this.leapt = speed > 2.1 && fv > 0 ? 'h_leap' : 'h_jump'; this.landT = 0; } else if (!aloft) { if (this.landT === 0) this.give.v -= clamp(-this.vy, 1, 7) * 0.24; this.landT += dt; }
     this.aloft += ((aloft ? 1 : 0) - this.aloft) * k(aloft ? 22 : 40); const note = this.info[this.leapt], sink = clamp(-this.give.step(dt), 0, 0.2), rest = clamp(1 - this.landT / (m > 0.5 ? 0.24 : 0.52)), jump = aloft ? this.aloft : rest * rest * (3 - 2 * rest);
@@ -201,11 +201,11 @@ export class Hero {
   /** Both hands on the weapon, palms and fingers the way a hand really closes on it. `grip` and `fore` are its markers. */
   grasp(o: THREE.Object3D, id: GunId, grip: THREE.Object3D, fore: THREE.Object3D, free: THREE.Vector3 | null = null, carry = false) {
     if (!this.body || !this.palm.size) return; o.updateMatrixWorld(true); const x = new THREE.Vector3(), y = new THREE.Vector3(), z = new THREE.Vector3(); o.matrixWorld.extractBasis(x, y, z); x.normalize(); y.normalize(); z.normalize().negate(); const g = grip.getWorldPosition(new THREE.Vector3()), h = fore.getWorldPosition(new THREE.Vector3()), mix = (f: number, r: number, u: number) => new THREE.Vector3().addScaledVector(z, f).addScaledVector(x, r).addScaledVector(y, u).normalize();
-    const wood = id === 'shotgun', rf = wood ? mix(0.93, -0.1, -0.3) : mix(0.97, -0.08, -0.16); this.take('Right', g.clone().addScaledVector(rf, -0.085).addScaledVector(x, wood ? 0.032 : 0.026).addScaledVector(y, wood ? 0.004 : 0), rf, x.clone().negate()); this.clench('Right', id === 'pistol' ? 0.82 : 0.95); if (!carry) this.clench('Left', id === 'pistol' ? 1 : free ? 0.4 : 0.88);
+    const wood = id === 'shotgun' || id === 'sniper' || id === 'double', rf = wood ? mix(0.93, -0.1, -0.3) : mix(0.97, -0.08, -0.16); this.take('Right', g.clone().addScaledVector(rf, -0.085).addScaledVector(x, wood ? 0.032 : 0.026).addScaledVector(y, wood ? 0.004 : 0), rf, x.clone().negate()); this.clench('Right', short(id) ? 0.82 : 0.95); if (!carry) this.clench('Left', short(id) ? 1 : free ? 0.4 : 0.88);
     if (free) { this.reach('Left', free, new THREE.Vector3(0, -1, 0).addScaledVector(x, -0.5)); return; }
     // Carried across the chest the free arm comes in from the muzzle side, so the hand lies across the weapon from below: palm up, fingers closing round the far side.
-    if (carry) { this.clench('Left', id === 'pistol' ? 0.34 : 0.85); if (id === 'pistol') return; const post = id === 'smg' || id === 'launcher', f = post ? mix(0.3, 0.95, 0.05) : mix(-0.05, 0.97, 0.2); if (post) this.take('Left', h.clone().addScaledVector(f, -0.08).addScaledVector(z, 0.034), f, z.clone().negate().addScaledVector(x, 0.3)); else this.take('Left', h.clone().addScaledVector(f, -0.075).addScaledVector(y, -0.04), f, y, z.clone().multiplyScalar(0.4)); return; }
-    if (id === 'pistol') { const f = mix(0.93, 0.35, -0.1); /* the palm lies over the right hand's fingertips, the knuckles are ahead of the grip */ this.take('Left', g.clone().addScaledVector(x, -0.074).addScaledVector(z, -0.05).addScaledVector(y, -0.012), f, x); }
+    if (carry) { this.clench('Left', short(id) ? 0.34 : 0.85); if (short(id)) return; const post = id === 'smg' || id === 'launcher', f = post ? mix(0.3, 0.95, 0.05) : mix(-0.05, 0.97, 0.2); if (post) this.take('Left', h.clone().addScaledVector(f, -0.08).addScaledVector(z, 0.034), f, z.clone().negate().addScaledVector(x, 0.3)); else this.take('Left', h.clone().addScaledVector(f, -0.075).addScaledVector(y, -0.04), f, y, z.clone().multiplyScalar(0.4)); return; }
+    if (short(id)) { const f = mix(0.93, 0.35, -0.1); /* the palm lies over the right hand's fingertips, the knuckles are ahead of the grip */ this.take('Left', g.clone().addScaledVector(x, -0.074).addScaledVector(z, -0.05).addScaledVector(y, -0.012), f, x); }
     else if (id === 'smg' || id === 'launcher') { const f = mix(0.97, 0.1, -0.1); this.take('Left', h.clone().addScaledVector(f, -0.085).addScaledVector(x, -0.028), f, x); }
     else if (id === 'saw') { const f = mix(0.35, 0.85, -0.2); this.take('Left', h.clone().addScaledVector(f, -0.08).addScaledVector(y, 0.03), f, y.clone().negate()); }
     else { const f = mix(0.74, 0.62, 0.12); this.take('Left', h.clone().addScaledVector(f, -0.075).addScaledVector(y, -0.04), f, y, z); }

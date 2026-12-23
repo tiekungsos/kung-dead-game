@@ -4,8 +4,8 @@ import * as THREE from 'three';
 
 export const HALF = 500, N = 1000, CURB = 0.5, WATER = 0.36, LAYERS = 7;
 export interface Deck { ax: number; az: number; bx: number; bz: number; w: number; ya: number; yb: number; layer: number; len: number; ux: number; uz: number; look: string; /** has its own side walls */ own?: boolean }
-export interface Wall { x0: number; z0: number; x1: number; z1: number; y0: number; y1: number; kind: 'stone' | 'metal' | 'wood'; on: boolean; /** stops people, but the dead still plan their way as if it were not there */ soft?: boolean }
-export type Surface = 'stone' | 'metal' | 'wood' | 'water';
+export interface Wall { x0: number; z0: number; x1: number; z1: number; y0: number; y1: number; kind: 'stone' | 'metal' | 'wood' | 'brick' | 'glass'; on: boolean; /** a wall in pieces: how many rows, which of them are out, and the cells it closed that nothing else had */ rows?: number; gone?: number; opens?: [number, number][]; /** stops people, but the dead still plan their way as if it were not there */ soft?: boolean }
+export type Surface = 'stone' | 'metal' | 'wood' | 'brick' | 'glass' | 'water';
 const CELL = 10, G = 104, NONE = 65535, DX = [1, -1, 0, 0], DZ = [0, 0, 1, -1], STEPS = [0, 1, -1, N, -N];
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
@@ -70,10 +70,16 @@ export class Space {
   seal() {
     for (let i = this.sealed; i < this.walls.length; i++) { const w = this.walls[i];
       const L = Math.hypot(w.x1 - w.x0, w.z1 - w.z0), n = Math.max(1, Math.ceil(L / 3)); let last = -1; for (let k = 0; k <= n; k++) { const c = this.g(w.z0 + ((w.z1 - w.z0) * k) / n) * G + this.g(w.x0 + ((w.x1 - w.x0) * k) / n); if (c !== last && !this.wallAt[c].includes(i)) this.wallAt[c].push(i); last = c; }
-      const m = Math.max(1, Math.ceil(L / 0.45)); if (!w.soft) for (let k = 0; k <= m; k++) { const x = w.x0 + ((w.x1 - w.x0) * k) / m, z = w.z0 + ((w.z1 - w.z0) * k) / m; for (const [ox, oz] of [[0, 0], [0.33, 0], [-0.33, 0], [0, 0.33], [0, -0.33], [0.24, 0.24], [-0.24, -0.24], [0.24, -0.24], [-0.24, 0.24]]) { const c = this.cell(x + ox, z + oz), b = this.has[c]; for (let l = 0; l < LAYERS; l++) if (b & (1 << l)) { const y = this.hgt[l][c] / 100; if (w.y1 > y + 0.48 && w.y0 < y + 1.4) this.stop[l][c] = 1; } } }
+      const m = Math.max(1, Math.ceil(L / 0.45)); if (!w.soft) for (let k = 0; k <= m; k++) { const x = w.x0 + ((w.x1 - w.x0) * k) / m, z = w.z0 + ((w.z1 - w.z0) * k) / m; for (const [ox, oz] of [[0, 0], [0.33, 0], [-0.33, 0], [0, 0.33], [0, -0.33], [0.24, 0.24], [-0.24, -0.24], [0.24, -0.24], [-0.24, 0.24]]) { const c = this.cell(x + ox, z + oz), b = this.has[c]; for (let l = 0; l < LAYERS; l++) if (b & (1 << l)) { const y = this.hgt[l][c] / 100; if (w.y1 > y + 0.48 && w.y0 < y + 1.4) { if (w.opens && !this.stop[l][c]) w.opens.push([l, c]); this.stop[l][c] = 1; this.shutBy(w, l, c); } } } }
       if (w.soft) this.fence(w);
     } this.sealed = this.walls.length; if (!this.stampW || this.stampW.length < this.walls.length) this.stampW = new Uint32Array(this.walls.length + 6000);
   }
+
+  /** A breakable wall shares cells with its neighbours: a cell opens when the last one that closed it is gone. */
+  private closers = new Map<number, number>();
+  private shutBy(w: Wall, l: number, c: number) { if (!w.opens) return; const k = c * LAYERS + l; if (!w.opens.some((q) => q[0] === l && q[1] === c)) { if (!this.closers.has(k)) return; w.opens.push([l, c]); } const own = (w as Wall & { own?: Set<number> }); (own.own ??= new Set()); if (own.own.has(k)) return; own.own.add(k); this.closers.set(k, (this.closers.get(k) ?? 0) + 1); }
+  unwall(w: Wall) { if (!w.on) return; w.on = false; for (const [l, c] of w.opens ?? []) { const k = c * LAYERS + l, n = (this.closers.get(k) ?? 1) - 1; this.closers.set(k, n); if (n <= 0) this.stop[l][c] = 0; } }
+  rewall(w: Wall) { if (w.on) return; w.on = true; for (const [l, c] of w.opens ?? []) { const k = c * LAYERS + l; this.closers.set(k, (this.closers.get(k) ?? 0) + 1); this.stop[l][c] = 1; } }
 
   /** Walls listed around a point; some may come twice. */
   *around(x: number, z: number, r: number) { for (let a = this.g(z - r); a <= this.g(z + r); a++) for (let b = this.g(x - r); b <= this.g(x + r); b++) for (const i of this.wallAt[a * G + b]) yield this.walls[i]; }
@@ -96,7 +102,7 @@ export class Space {
       const a = this.g(o.z + d.z * s), b = this.g(o.x + d.x * s), c = a * G + b; if (c === last) continue; last = c;
       for (let q = Math.max(0, a - 1); q <= Math.min(G - 1, a + 1); q++) for (let e = Math.max(0, b - 1); e <= Math.min(G - 1, b + 1); e++) {
         const cc = q * G + e; if ((q !== a || e !== b) && !this.touch(o, d, s, q, e)) continue;
-        for (const i of this.wallAt[cc]) { if (this.stampW[i] === st) continue; this.stampW[i] = st; const w = this.walls[i]; if (!w.on) continue; const dx = w.x1 - w.x0, dz = w.z1 - w.z0, den = d.x * dz - d.z * dx; if (Math.abs(den) < 1e-7) continue; const t = ((w.x0 - o.x) * dz - (w.z0 - o.z) * dx) / den, u = ((w.x0 - o.x) * d.z - (w.z0 - o.z) * d.x) / den; if (t <= 1e-3 || t >= best || u < 0 || u > 1) continue; const y = o.y + d.y * t; if (y < w.y0 || y > w.y1) continue; best = t; const l = Math.hypot(dx, dz), f = den > 0 ? 1 : -1; this.hitNormal.set((-dz / l) * f, 0, (dx / l) * f); this.hitKind = w.kind; }
+        for (const i of this.wallAt[cc]) { if (this.stampW[i] === st) continue; this.stampW[i] = st; const w = this.walls[i]; if (!w.on && !w.rows) continue; const dx = w.x1 - w.x0, dz = w.z1 - w.z0, den = d.x * dz - d.z * dx; if (Math.abs(den) < 1e-7) continue; const t = ((w.x0 - o.x) * dz - (w.z0 - o.z) * dx) / den, u = ((w.x0 - o.x) * d.z - (w.z0 - o.z) * d.x) / den; if (t <= 1e-3 || t >= best || u < 0 || u > 1) continue; const y = o.y + d.y * t; if (y < w.y0 || y > w.y1 || (w.gone && (w.gone >> Math.floor(((y - w.y0 - 0.05) / (w.y1 - w.y0 - 0.05)) * w.rows!)) & 1)) continue; best = t; const l = Math.hypot(dx, dz), f = den > 0 ? 1 : -1; this.hitNormal.set((-dz / l) * f, 0, (dx / l) * f); this.hitKind = w.kind; }
         for (const i of this.deckAt[cc]) { if (this.stampD[i] === st) continue; this.stampD[i] = st; const k = this.decks[i], m = (k.yb - k.ya) / k.len, den = d.y - m * (d.x * k.ux + d.z * k.uz); if (Math.abs(den) < 1e-6) continue; const t = (k.ya + m * ((o.x - k.ax) * k.ux + (o.z - k.az) * k.uz) - o.y) / den; if (t <= 1e-3 || t >= best) continue; const px = o.x + d.x * t - k.ax, pz = o.z + d.z * t - k.az, al = px * k.ux + pz * k.uz; if (al < 0 || al > k.len || Math.abs(px * -k.uz + pz * k.ux) > k.w / 2) continue; best = t; this.hitNormal.set(0, den < 0 ? 1 : -1, 0); this.hitKind = 'stone'; }
       }
     } return best;

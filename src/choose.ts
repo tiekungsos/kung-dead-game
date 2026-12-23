@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import type { Room, Seat } from './net';
 import { HEROES, type HeroId } from './hero';
+import { SKILLS } from './skill';
 import { MODES, MODE_IDS, type ModeId } from '../server/modes.mjs';
 import { L, put, t } from './lang';
 const $ = <T extends HTMLElement>(s: string) => document.querySelector(s) as T, HERO_IDS = Object.keys(HEROES) as HeroId[];
@@ -28,7 +29,7 @@ export class Choose {
     const m = $('#modes'), h = $('#heroes'), g = $('#load'); m.textContent = h.textContent = g.textContent = '';
     for (const id of [...MODE_IDS, ''] as (ModeId | '')[]) m.append(this.option(`ui/${PIC[id]}.webp`, id ? t(MODES[id].name) : L('Surprise me', 'สุ่มให้'), now.mode === id && (now.picked || !room), others((s) => s.picked && s.vote === id), () => { this.next(0); this.onMode(id); }));
     for (const id of HERO_IDS) h.append(this.option(`ui/face_${id}.webp`, HEROES[id].name, now.hero === id, [], () => { this.next(1); this.onHero(id); })); for (const r of racks) g.append(this.option(r.url, r.label, now.gun === r.id, [], () => { this.next(2); this.onGun(r.id); }, Math.round(56 + r.w * 0.16)));
-    put($('#about'), () => step === 0 ? (now.mode ? t(MODES[now.mode].about) : room ? L('Everyone votes. The mode with the most votes is played', 'ทุกคนโหวตได้ โหมดที่ได้เสียงมากสุดจะได้เล่น') : L('A different one each time, never over 5 minutes', 'สุ่มให้ทุกครั้ง ไม่เกิน 5 นาที')) : step === 1 ? HEROES[now.hero].perk : step === 2 ? rack.note : L('A short guide also comes up while you play', 'ในเกมจะมีคำแนะนำขึ้นให้ทีละอย่างด้วย'));
+    put($('#about'), () => step === 0 ? (now.mode ? t(MODES[now.mode].about) : room ? L('Everyone votes. The mode with the most votes is played', 'ทุกคนโหวตได้ โหมดที่ได้เสียงมากสุดจะได้เล่น') : L('A different one each time, never over 5 minutes', 'สุ่มให้ทุกครั้ง ไม่เกิน 5 นาที')) : step === 1 ? `${HEROES[now.hero].perk}. ${SKILLS[now.hero].note}` : step === 2 ? rack.note : L('A short guide also comes up while you play', 'ในเกมจะมีคำแนะนำขึ้นให้ทีละอย่างด้วย'));
     const w = $('#walk'); w.textContent = ''; const done = [now.picked || !room, step > 1 || !room, step > 2 || !room], rows: [string, string, string][] = [[L(room ? 'Mode vote' : 'Mode', room ? 'โหวตโหมด' : 'โหมด'), `ui/${PIC[now.mode]}.webp`, !done[0] ? L('not chosen', 'ยังไม่เลือก') : now.mode ? t(MODES[now.mode].name) : L('Surprise', 'สุ่ม')], [L('Survivor', 'ตัวละคร'), `ui/face_${now.hero}.webp`, HEROES[now.hero].name], [L('Gun', 'ปืน'), rack.url, rack.label]];
     rows.forEach(([what, img, is], i) => { const l = document.createElement('li'), b = document.createElement('button'), n = document.createElement('i'), im = document.createElement('img'), s = document.createElement('span'), v = document.createElement('b'); b.type = 'button'; if (i === step) b.setAttribute('aria-current', 'step'); if (done[i] && i !== step) { n.innerHTML = TICK; n.className = 'ok'; } else n.textContent = String(i + 1); im.alt = ''; im.src = img; im.className = 'p' + i; v.textContent = is; s.append(what, v); b.append(n, im, s); b.onclick = () => this.go(i); l.append(b); w.append(l); });
     this.status();

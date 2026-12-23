@@ -1,0 +1,36 @@
+// What broken things leave: splinters, chips, lumps, glass and pieces of brick. Light bodies that fly, bounce, float or sink, and lie about for a while.
+import * as THREE from 'three';
+import { WATER } from './space';
+
+export type Bit = 'splinter' | 'chip' | 'lump' | 'glass' | 'brick';
+const KINDS: Bit[] = ['splinter', 'chip', 'lump', 'glass', 'brick'], CAP: Record<Bit, number> = { splinter: 120, chip: 160, lump: 110, glass: 150, brick: 130 }, LIFE = 22;
+interface One { k: number; p: THREE.Vector3; v: THREE.Vector3; q: THREE.Quaternion; w: THREE.Vector3; s: THREE.Vector3; c: THREE.Color; r: number; t: number; float: boolean; still: boolean; said: boolean }
+const a = new THREE.Vector3(), b = new THREE.Vector3(), q = new THREE.Quaternion(), M = new THREE.Matrix4(), rnd = (w: number) => (Math.random() - 0.5) * 2 * w;
+/** A shape nobody cut with a saw. */
+function rough(g0: THREE.BufferGeometry, k: number, seed: number) { const g = g0.index ? g0.toNonIndexed() : g0, p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), h = (n: number) => { const v = Math.sin(Math.round(x * 90) * 12.9 + Math.round(y * 90) * 78.2 + Math.round(z * 90) * 37.7 + n * 11.3 + seed) * 43758.5; return (v - Math.floor(v) - 0.5) * k; }; p.setXYZ(i, x + h(1), y + h(2), z + h(3)); } g.computeVertexNormals(); return g; }
+function pane() { const g = new THREE.BufferGeometry(), P = [[-0.5, 0, -0.3], [0.55, 0, -0.42], [0.18, 0, 0.6]], t = 0.05, v: number[] = []; const tri = (...l: number[][]) => l.forEach((e) => v.push(...e)), up = P.map(([x, , z]) => [x, t, z]), lo = P.map(([x, , z]) => [x, -t, z]); tri(up[0], up[2], up[1]); tri(lo[0], lo[1], lo[2]); for (let i = 0; i < 3; i++) { const j = (i + 1) % 3; tri(up[i], up[j], lo[j]); tri(up[i], lo[j], lo[i]); } g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.computeVertexNormals(); return g; }
+
+export class Shards {
+  private list: One[] = []; private mesh: THREE.InstancedMesh[]; ground: (x: number, z: number, y: number) => number = () => 0; push: (p: THREE.Vector3, r: number) => void = () => {}; onLand: (p: THREE.Vector3, k: Bit, v: number, wet: boolean) => void = () => {};
+  constructor(scene: THREE.Scene, private high: boolean) {
+    const geo: Record<Bit, THREE.BufferGeometry> = { splinter: rough(new THREE.BoxGeometry(0.16, 0.18, 1, 1, 1, 3), 0.1, 1), chip: rough(new THREE.BoxGeometry(1, 0.09, 0.8, 2, 1, 2), 0.16, 2), lump: rough(new THREE.IcosahedronGeometry(0.5, 1), 0.22, 3), glass: pane(), brick: rough(new THREE.BoxGeometry(1, 0.6, 0.7, 2, 2, 2), 0.14, 4) };
+    this.mesh = KINDS.map((k) => { const m = k === 'glass' ? new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.06, metalness: 0, transparent: true, opacity: 0.42, envMapIntensity: 2.6, depthWrite: false }) : new THREE.MeshStandardMaterial({ roughness: k === 'brick' ? 0.95 : 0.7, envMapIntensity: 0.9 }); const o = new THREE.InstancedMesh(geo[k], m, CAP[k]); o.count = 0; o.frustumCulled = false; o.castShadow = high && k === 'brick'; o.receiveShadow = high; o.setColorAt(0, new THREE.Color(1, 1, 1)); o.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(o); return o; });
+  }
+  clear() { this.list.length = 0; }
+  get count() { return this.list.length; }
+  /** `n` pieces out of a box (`half`, turned by `turn`) round `p`, thrown along `v` and apart. `size` is how long a piece is. */
+  burst(kind: Bit, p: THREE.Vector3, v: THREE.Vector3, n: number, size: number, color: number | THREE.Color, half: readonly number[] = [0.1, 0.1, 0.1], turn: THREE.Quaternion | null = null, wild = 2) {
+    const k = KINDS.indexOf(kind); if (!this.high) n = Math.ceil(n / 2); for (let i = 0; i < n; i++) { a.set(rnd(half[0]), rnd(half[1]), rnd(half[2])); if (turn) a.applyQuaternion(turn); const f = size * (0.35 + Math.random() * 0.9), out = b.copy(a).normalize().multiplyScalar(wild * Math.random()), c = new THREE.Color(color as THREE.ColorRepresentation).multiplyScalar(0.65 + Math.random() * 0.6);
+      this.list.push({ k, p: p.clone().add(a), v: v.clone().multiplyScalar(0.3 + Math.random() * 0.9).add(out).add(new THREE.Vector3(rnd(wild * 0.5), Math.random() * wild * 0.8, rnd(wild * 0.5))), q: new THREE.Quaternion().setFromAxisAngle(b.set(rnd(1), rnd(1), rnd(1)).normalize(), Math.random() * 6), w: new THREE.Vector3(rnd(14), rnd(14), rnd(14)), s: new THREE.Vector3(f * (0.75 + Math.random() * 0.5), f * (0.75 + Math.random() * 0.5), f * (0.75 + Math.random() * 0.5)), c, r: f * (kind === 'lump' ? 0.4 : kind === 'brick' ? 0.3 : 0.06), t: Math.random() * 4, float: kind !== 'brick' && kind !== 'glass', still: false, said: Math.random() > 0.3 }); }
+    while (this.list.length > (this.high ? 520 : 160)) this.list.shift();
+  }
+  shove(at: THREE.Vector3, r: number, power: number) { for (const o of this.list) { a.copy(o.p).sub(at); const d = a.length(); if (d > r) continue; o.still = false; o.v.addScaledVector(a.divideScalar(d || 1), power * (1 - d / r)); o.v.y += power * 0.5 * (1 - d / r); o.w.set(rnd(12), rnd(12), rnd(12)); } }
+  step(dt: number) {
+    for (let i = this.list.length - 1; i >= 0; i--) { const o = this.list[i]; o.t += dt; if (o.t > LIFE) { this.list.splice(i, 1); continue; } if (o.still) continue; o.v.y -= 9.8 * dt; o.p.addScaledVector(o.v, dt); const w = o.w.length(); if (w > 0.05) o.q.premultiply(q.setFromAxisAngle(a.copy(o.w).divideScalar(w), w * dt));
+      if (o.v.x * o.v.x + o.v.z * o.v.z > 0.05) { a.copy(o.p); a.y -= 0.5; const x = a.x, z = a.z; this.push(a, 0.05); if (a.x !== x || a.z !== z) { b.set(a.x - x, 0, a.z - z).normalize(); const into = o.v.dot(b); if (into < 0) o.v.addScaledVector(b, -into * 1.35); o.p.x = a.x; o.p.z = a.z; o.v.multiplyScalar(0.7); } }
+      const g = this.ground(o.p.x, o.p.z, o.p.y + 0.2), wet = g < WATER - 0.06; if (wet && o.p.y < WATER) { if (!o.said) { o.said = true; this.onLand(o.p, KINDS[o.k], -o.v.y, true); } const h = Math.exp(-5 * dt); o.v.multiplyScalar(h); o.w.multiplyScalar(h); if (o.float) { o.v.y += 9.8 * dt + (WATER - 0.01 - o.p.y) * 22 * dt; o.v.x += 0.03 * dt; } else { o.v.y += 8 * dt; if (o.p.y < g + 0.02) o.still = true; } continue; }
+      if (o.p.y < g + o.r) { o.p.y = g + o.r; const hit = -o.v.y; if (hit > 1.1 && !o.said) { o.said = true; this.onLand(o.p, KINDS[o.k], hit, false); } if (hit > 0.7) { o.v.y = hit * (o.k === 3 ? 0.22 : 0.3); o.v.x *= 0.62; o.v.z *= 0.62; o.w.multiplyScalar(0.55); } else { o.v.set(o.v.x * 0.4, 0, o.v.z * 0.4); o.w.multiplyScalar(0.3); if (o.v.lengthSq() < 0.01) { o.still = true; if (o.k !== 2) { a.set(0, 1, 0).applyQuaternion(o.q); b.set(0, a.y < 0 ? -1 : 1, 0); if (o.k === 0) { a.set(0, 0, 1).applyQuaternion(o.q); b.copy(a).setY(0).normalize(); } o.q.premultiply(q.setFromUnitVectors(a, b)); } } } }
+    } this.draw();
+  }
+  private draw() { const n = KINDS.map(() => 0); for (const o of this.list) { const i = n[o.k]; if (i >= CAP[KINDS[o.k]]) continue; n[o.k]++; const f = Math.min(1, (LIFE - o.t) / 2); a.copy(o.s).multiplyScalar(f); this.mesh[o.k].setMatrixAt(i, M.compose(o.p, o.q, a)); this.mesh[o.k].setColorAt(i, o.c); } this.mesh.forEach((m, k) => { m.count = n[k]; m.visible = n[k] > 0; if (n[k]) { m.instanceMatrix.needsUpdate = true; m.instanceColor!.needsUpdate = true; } }); }
+}

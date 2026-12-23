@@ -19,7 +19,46 @@ function thump(x: Buf, sr: number, at: number, f: number, len: number, vol: numb
 /** Wet tissue: bubbles opening and closing. */
 function wet(x: Buf, sr: number, at: number, len: number, vol: number, n = 14) { for (let k = 0; k < n; k++) { const o = Math.floor((at + R() ** 1.6 * len) * sr), f = 260 + R() * 1500, d = 0.004 + R() * 0.014, up = 0.6 + R() * 1.6; let p = 0; for (let i = 0; i < d * 6 * sr && o + i < x.length; i++) { const t = i / sr; p += (6.283 * f * (1 + (up * t) / d / 6)) / sr; x[o + i] += Math.sin(p) * Math.exp(-t / d) * (1 - Math.exp(-t / 0.0007)) * vol * (0.3 + R() * 0.05) * (1 - (k / n) * 0.5); } } }
 
+/** A struck body: each way it can shake has its own pitch and its own time to die. What the ear takes for "tin" or "plank" is only which pitches, and how long. */
+function modes(x: Buf, sr: number, at: number, M: readonly (readonly [number, number, number])[], vol: number, hard = 1, loose = 0.05) {
+  const o = Math.floor(at * sr); for (const [f0, d0, g] of M) { const f = f0 * (1 + (R() - 0.5) * loose * 2), d = d0 * (0.8 + R() * 0.4); if (f > sr * 0.45) continue; const w = (6.2832 * f) / sr, n = Math.min(x.length - o, Math.floor(d * 6.5 * sr)), k = vol * g * (0.75 + R() * 0.5), up = 0.00025 / hard; for (let i = 0; i < n; i++) { const t = i / sr; x[o + i] += Math.sin(w * i) * Math.exp(-t / d) * (1 - Math.exp(-t / up)) * k; } }
+}
+/** The instant of contact itself: a click whose edge depends on how hard both sides are. */
+function click(x: Buf, sr: number, at: number, len: number, cut: number, vol: number) { const o = Math.floor(at * sr), a = 1 - Math.exp((-6.283 * cut) / sr); let y = 0; for (let i = 0; o + i < x.length && i < len * sr * 7; i++) { y += a * (R() * 2 - 1 - y); x[o + i] += y * Math.exp(-i / sr / len) * vol; } }
+/** Bits coming down: every piece hops lower and quicker until it lies still. */
+function crumbs(x: Buf, sr: number, at: number, n: number, over: number, lo: number, hi: number, len: number, vol: number) { for (let k = 0; k < n; k++) { let t = at + R() ** 0.7 * over, gap = 0.05 + R() * 0.11, v = vol * (0.25 + R() * 0.75); const f = lo * (hi / lo) ** R(); for (let b = 0; b < 4 && t < x.length / sr - 0.01; b++) { modes(x, sr, t, [[f, len, 1], [f * 1.83, len * 0.6, 0.5], [f * 2.71, len * 0.4, 0.3]], v, 1, 0.02); click(x, sr, t, 0.0007, hi * 1.2, v * 0.6); t += gap; gap *= 0.62; v *= 0.55; } } }
+const TIN = [[412, 0.09, 0.8], [655, 0.13, 1], [958, 0.11, 0.8], [1330, 0.16, 0.7], [1874, 0.12, 0.6], [2411, 0.1, 0.5], [3190, 0.07, 0.4], [4420, 0.05, 0.3], [6050, 0.03, 0.25]] as const;
+const GIRDER = [[186, 0.16, 0.7], [523, 0.34, 1], [1027, 0.42, 0.8], [1698, 0.3, 0.6], [2537, 0.22, 0.5], [3541, 0.15, 0.4], [4712, 0.1, 0.3]] as const;
+const PLANK = [[148, 0.03, 1], [297, 0.026, 0.9], [462, 0.02, 0.7], [735, 0.013, 0.5], [1180, 0.008, 0.4], [1920, 0.005, 0.25]] as const;
+const TUB = [[176, 0.034, 1], [318, 0.028, 0.8], [544, 0.02, 0.6], [870, 0.012, 0.35], [1420, 0.007, 0.2]] as const;
+
 export const FOLEY: Record<string, (sr: number) => Buf> = {
+  /** A round into concrete: the slap, a puff of powder, grit raining down. */
+  stone: (s) => { const x = make(s, 0.75); click(x, s, 0, 0.0009, 9000, 2.4); click(x, s, 0.0006, 0.007, 2600, 1.5); thump(x, s, 0, 170 + R() * 60, 0.012, 1); rub(x, s, 0.004, 0.07, 1200, 6500, 0.9, 260); crumbs(x, s, 0.05, 16, 0.42, 1700, 5200, 0.003, 0.17); return finish(x, 0.95); },
+  /** Into plaster and brick: duller, with more coming down. */
+  brick: (s) => { const x = make(s, 1); click(x, s, 0, 0.0016, 5200, 2); thump(x, s, 0, 120, 0.02, 1.1); rub(x, s, 0, 0.12, 500, 3600, 1.2, 200); crumbs(x, s, 0.04, 26, 0.6, 900, 3300, 0.004, 0.2); return finish(x, 0.95); },
+  /** Sheet steel, and heavy steel. */
+  sheet: (s) => { const x = make(s, 0.9), k = 0.8 + R() * 0.5; click(x, s, 0, 0.0006, 12000, 2.2); modes(x, s, 0, TIN.map(([f, d, g]) => [f * k, d, g] as const), 0.42, 2, 0.04); rub(x, s, 0.002, 0.05, 2200, 9000, 0.35, 400); thump(x, s, 0, 145 * k, 0.03, 0.6); return finish(x, 0.9); },
+  steel: (s) => { const x = make(s, 1.5), k = 0.85 + R() * 0.4; click(x, s, 0, 0.0005, 14000, 2.4); modes(x, s, 0, GIRDER.map(([f, d, g]) => [f * k, d, g] as const), 0.3, 3, 0.03); return finish(x, 0.9); },
+  wood: (s) => { const x = make(s, 0.45), k = 0.8 + R() * 0.6; click(x, s, 0, 0.0012, 6000, 1.8); modes(x, s, 0, PLANK.map(([f, d, g]) => [f * k, d, g] as const), 0.9, 1.4); for (let i = 0; i < 7; i++) click(x, s, 0.006 + R() ** 2 * 0.16, 0.001, 7000, 0.7 * R()); return finish(x, 0.9); },
+  /** A plastic stool, a bucket: hollow, no ring. */
+  tub: (s) => { const x = make(s, 0.35), k = 0.85 + R() * 0.7; click(x, s, 0, 0.0015, 3800, 1.1); modes(x, s, 0, TUB.map(([f, d, g]) => [f * k, d, g] as const), 0.9); if (R() < 0.5) modes(x, s, 0.05 + R() * 0.05, TUB.map(([f, d, g]) => [f * k * 1.1, d, g] as const), 0.35); return finish(x, 0.85); },
+  foam: (s) => { const x = make(s, 0.3); thump(x, s, 0, 130, 0.016, 0.9); rub(x, s, 0, 0.05, 250, 1500, 1.1, 300); for (let i = 0; i < 6; i++) { const f = 900 + R() * 900; modes(x, s, 0.01 + R() * 0.08, [[f, 0.004, 0.3]], 0.5); } return finish(x, 0.7); },
+  can: (s) => { const x = make(s, 0.6); let t = 0, g = 0.09, v = 1; for (let i = 0; i < 5; i++) { const k = 0.95 + R() * 0.1; click(x, s, t, 0.0005, 11000, v * 0.9); modes(x, s, t, [[1240 * k, 0.02, 0.8], [2130 * k, 0.026, 1], [3380 * k, 0.018, 0.8], [5230 * k, 0.012, 0.5]], v * 0.5, 2); t += g * (0.8 + R() * 0.4); g *= 0.66; v *= 0.6; } return finish(x, 0.7); },
+  /** Gas bottle: a bell full of liquid. */
+  bottle: (s) => { const x = make(s, 1.4), k = 0.92 + R() * 0.16; click(x, s, 0, 0.0008, 9000, 1.6); modes(x, s, 0, [[238 * k, 0.18, 0.7], [611 * k, 0.34, 1], [1130 * k, 0.28, 0.7], [1794 * k, 0.2, 0.45], [2650 * k, 0.12, 0.3]], 0.42, 2, 0.02); return finish(x, 0.9); },
+  /** Glass giving way: the crack, then a sheet of shards arriving one after another. */
+  shatter: (s) => { const x = make(s, 1.5); click(x, s, 0, 0.0006, 15000, 2.6); click(x, s, 0.003, 0.02, 9000, 1.6); for (let i = 0; i < 60; i++) { const t = 0.004 + R() ** 1.7 * 0.55, f = 2300 * 4.2 ** R(); modes(x, s, t, [[f, 0.012 + R() * 0.03, 1], [f * 1.67, 0.012, 0.6], [f * 2.33, 0.008, 0.35]], 0.16 * (1 - t) * (0.4 + R()), 3, 0.01); } crumbs(x, s, 0.25, 22, 0.75, 2800, 9000, 0.007, 0.14); return finish(x, 0.95); },
+  /** A wall coming down. */
+  rubble: (s) => { const x = make(s, 2.6); thump(x, s, 0, 46, 0.16, 1.4); for (let i = 0; i < 22; i++) { const t = R() ** 1.4 * 1.5; thump(x, s, t, 70 + R() * 120, 0.02 + R() * 0.03, 0.75 * (1 - t / 2)); click(x, s, t, 0.004, 1800 + R() * 2600, 0.8 * (1 - t / 2)); } rub(x, s, 0, 0.9, 180, 1900, 1.5, 70); rub(x, s, 0.5, 1.6, 900, 5200, 0.35, 60); crumbs(x, s, 0.3, 50, 1.9, 700, 3800, 0.005, 0.22); return finish(x, 1); },
+  /** A bullet thrown off its line, tumbling away. */
+  ric: (s) => { const x = make(s, 0.75), f0 = 3300 + R() * 1500, f1 = 900 + R() * 500, wob = 34 + R() * 30; click(x, s, 0, 0.0006, 12000, 1.4); let p = 0, y = 0; for (let i = 0; i < x.length; i++) { const t = i / s, f = f1 + (f0 - f1) * Math.exp(-t / 0.2); p += (6.283 * f * (1 + 0.012 * Math.sin(6.283 * wob * t))) / s; y += 0.35 * (R() * 2 - 1 - y); x[i] += (Math.sin(p) * 0.5 + Math.sin(p * 2.01) * 0.16 + y * 0.35 * Math.sin(p * 0.5)) * Math.exp(-t / 0.17) * (1 - Math.exp(-t / 0.004)) * (0.7 + 0.3 * Math.sin(6.283 * wob * t)); } return finish(x, 0.8); },
+  /** Spent brass on a hard floor, and a paper-and-plastic hull. */
+  brass: (s) => { const x = make(s, 0.75), f = 4100 + R() * 1500; let t = 0, g = 0.13, v = 1; for (let i = 0; i < 7; i++) { modes(x, s, t, [[f, 0.03, 0.9], [f * 1.52, 0.024, 0.7], [f * 2.31, 0.014, 0.5]], v * 0.6, 3, 0.02); click(x, s, t, 0.0004, 13000, v * 0.5); t += g * (0.85 + R() * 0.3); g *= 0.64; v *= 0.62; } return finish(x, 0.6); },
+  hull: (s) => { const x = make(s, 0.5); let t = 0, g = 0.11, v = 1; for (let i = 0; i < 4; i++) { modes(x, s, t, [[820, 0.008, 1], [1530, 0.006, 0.6]], v); modes(x, s, t, [[3900, 0.012, 0.5]], v * 0.4, 2); t += g; g *= 0.6; v *= 0.5; } return finish(x, 0.5); },
+  hiss: (s) => { const x = make(s, 1.6); let y = 0, z = 0; for (let i = 0; i < x.length; i++) { const t = i / s; y += 0.7 * (R() * 2 - 1 - y); z += 0.08 * (y - z); x[i] = (y - z) * (0.6 + 0.4 * Math.sin(t * 61) * Math.sin(t * 13)) * Math.min(1, t * 30); } return finish(x, 0.7); },
+  /** The string of a crossbow let go. */
+  twang: (s) => { const x = make(s, 0.4); thump(x, s, 0, 150, 0.02, 1.2); modes(x, s, 0, [[212, 0.05, 1], [437, 0.03, 0.6], [905, 0.016, 0.4], [1660, 0.01, 0.3]], 0.8, 1.5); click(x, s, 0, 0.002, 5000, 1.4); rub(x, s, 0.004, 0.09, 900, 5200, 0.5, 200); return finish(x, 0.95); },
   magout: (s) => { const x = make(s, 0.3); strike(x, s, 0.002, 2300, 0.012, 0.8); rub(x, s, 0.02, 0.13, 900, 5200, 0.8, 90); strike(x, s, 0.1, 1450, 0.018, 0.35); return finish(x, 0.6); },
   magin: (s) => { const x = make(s, 0.32); rub(x, s, 0, 0.09, 800, 4500, 0.7, 90); strike(x, s, 0.085, 1250, 0.02, 1, 1.3); strike(x, s, 0.1, 2700, 0.014, 0.8); thump(x, s, 0.085, 150, 0.02, 0.8); return finish(x, 0.85); },
   slap: (s) => { const x = make(s, 0.2); thump(x, s, 0, 190, 0.016, 1); rub(x, s, 0, 0.03, 300, 2600, 1.4); strike(x, s, 0.004, 1700, 0.012, 0.35, 1.4); return finish(x, 0.6); },

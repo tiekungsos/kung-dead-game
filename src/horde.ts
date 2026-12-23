@@ -9,14 +9,14 @@ const FPS = 24, SPARE = 140;
 /** w_ walks, r_ runs, i_ standing: motion capture from 100STYLE (see art/tools/make_moves.py). p_ belongs to the player. */
 export type Move = 'w_zombie' | 'w_old' | 'w_dragL' | 'w_dragR' | 'w_drunk' | 'w_limp' | 'w_limpR' | 'r_zombie' | 'r_drunk' | 'r_drag' | 'i_zombie' | 'i_drunk' | 'p_walk' | 'p_run';
 export type Clip = Move | 'walk' | 'attack' | 'shot' | 'shock' | 'run' | 'claw' | 'crawl' | 'pidle' | 'prun';
-export type Kind = 'drowned' | 'runner' | 'swimmer' | 'climber' | 'bloater' | 'mimic' | 'hunter';
-export const KINDS: Kind[] = ['drowned', 'runner', 'swimmer', 'climber', 'bloater', 'mimic', 'hunter'];
+export type Kind = 'drowned' | 'runner' | 'swimmer' | 'climber' | 'bloater' | 'mimic' | 'hunter' | 'leaper' | 'siren' | 'spitter' | 'imp' | 'riot' | 'charger';
+export const KINDS: Kind[] = ['drowned', 'runner', 'swimmer', 'climber', 'bloater', 'mimic', 'hunter', 'leaper', 'siren', 'spitter', 'imp', 'riot', 'charger'];
 /** The common crowd is five different people; every other type has its own body. */
 export type Skin = Kind | 'office' | 'aunt' | 'grandpa' | 'student' | 'tourist' | 'athlete' | 'worker' | 'guard' | 'shopper';
 export const CROWD: Skin[] = ['drowned', 'office', 'aunt', 'grandpa', 'student', 'tourist', 'athlete', 'worker', 'guard', 'shopper'];
 export const SKINS: Skin[] = [...CROWD, ...KINDS.slice(1)];
-const ROOM: Record<Skin, number> = { drowned: MAX, office: 90, aunt: 90, grandpa: 90, student: 90, tourist: 70, athlete: 70, worker: 70, guard: 70, shopper: 70, runner: 90, swimmer: 40, climber: 40, bloater: 30, mimic: 20, hunter: 2 };
-const GIRTH: Record<Skin, number> = { drowned: 1, office: 1.12, aunt: 1.05, grandpa: 0.95, student: 0.95, tourist: 1.2, athlete: 1, worker: 1, guard: 1.05, shopper: 0.95, runner: 1, swimmer: 0.95, climber: 0.9, bloater: 1.6, mimic: 1, hunter: 1.55 };
+const ROOM: Record<Skin, number> = { drowned: MAX, office: 90, aunt: 90, grandpa: 90, student: 90, tourist: 70, athlete: 70, worker: 70, guard: 70, shopper: 70, runner: 90, swimmer: 40, climber: 40, bloater: 30, mimic: 20, hunter: 2, leaper: 30, siren: 16, spitter: 24, imp: 60, riot: 30, charger: 14 };
+const GIRTH: Record<Skin, number> = { drowned: 1, office: 1.12, aunt: 1.05, grandpa: 0.95, student: 0.95, tourist: 1.2, athlete: 1, worker: 1, guard: 1.05, shopper: 0.95, runner: 1, swimmer: 0.95, climber: 0.9, bloater: 1.6, mimic: 1, hunter: 1.55, leaper: 0.95, siren: 1, spitter: 1.25, imp: 0.85, riot: 1.35, charger: 1.5 };
 /** Mask bit that hides the core lumps of the special types (the common type keeps its core on the left arm). */
 export const CORE = 32;
 export const coreBit = (k: Skin) => (k === 'drowned' ? 1 : CORE);

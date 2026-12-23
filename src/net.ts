@@ -53,7 +53,7 @@ export class Net {
 }
 
 // ---------- snapshots ----------
-export const STATES = ['rise', 'chase', 'attack', 'swim', 'dying', 'shocked', 'corpse', 'wake', 'wire', 'lure', 'stun', 'trance', 'down'] as const;
+export const STATES = ['rise', 'chase', 'attack', 'swim', 'dying', 'shocked', 'corpse', 'wake', 'wire', 'lure', 'stun', 'trance', 'down', 'leap', 'turn', 'spit', 'windup', 'charge'] as const;
 /** What changes about one of the dead from moment to moment. 15 bytes on the wire. */
 export interface Ghost { id: number; x: number; y: number; z: number; yaw: number; state: number; speed: number; mask: number; hp: number; glow: number; flags: number }
 const ONE = 15, HEAD = 22, TAU = Math.PI * 2;
