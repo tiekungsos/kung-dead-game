@@ -1,4 +1,4 @@
-// Debug, on the platform server: a whole match in small frames. nakaplay(3) opens the launch links of a fresh match from the
+// Debug, from http://localhost:4181/games/krung-dead/nakaplay.js: a whole match in small frames. nakaplay(3) opens the launch links of a fresh match from the
 // stand-in platform (tools/fake-naka.mjs), presses ready, fights, runs the mission and returns what each page and the platform saw.
 const wait = (ms) => new Promise((r) => setTimeout(r, ms)), until = async (f, ms = 60000) => { for (const t = Date.now(); Date.now() - t < ms; await wait(120)) { const v = f(); if (v) return v; } return null; };
 export async function open(n = 3, q = 'low', at = 'http://localhost:5190') {

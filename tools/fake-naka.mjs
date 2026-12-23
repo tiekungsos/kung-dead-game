@@ -1,7 +1,13 @@
 // A stand-in for NAKALITE on this computer: the three calls a game server makes, checked by the rules of the integration
 // guide, and a /play page that frames the game the way the platform does (squad panel at the side, below it on phones).
-//   npm run naka     builds the game, starts it as a platform server on 4180 and this on 5190; open http://localhost:5190
-import http from 'node:http'; import crypto from 'node:crypto';
+//   npm run naka     builds the game, starts it as a platform server on 4180, puts it under
+//                    http://localhost:4181/games/krung-dead/ the way a team's own site would, and opens this on 5190
+import http from 'node:http'; import net from 'node:net'; import crypto from 'node:crypto';
+/** What nginx does in section 9.2 of the guide: everything under `prefix` goes to the game server with the prefix cut off, WebSocket included. */
+export function subfolder(prefix, port) {
+  const s = http.createServer((q, r) => { if (q.url === prefix) return r.writeHead(301, { location: prefix + '/' }).end(); if (!q.url.startsWith(prefix + '/')) return r.writeHead(404).end('outside ' + prefix); const o = http.request({ port, method: q.method, path: q.url.slice(prefix.length), headers: { ...q.headers, 'x-forwarded-for': q.socket.remoteAddress } }, (a) => { r.writeHead(a.statusCode, a.headers); a.pipe(r); }); o.on('error', () => r.writeHead(502).end()); q.pipe(o); });
+  s.on('upgrade', (q, sock, head) => { if (!q.url.startsWith(prefix + '/')) return sock.destroy(); const o = net.connect(port, '127.0.0.1', () => { o.write(`GET ${q.url.slice(prefix.length)} HTTP/1.1\r\n${Object.entries(q.headers).map(([k, v]) => `${k}: ${v}`).join('\r\n')}\r\n\r\n`); if (head.length) o.write(head); sock.pipe(o).pipe(sock); }); for (const [a, b] of [[o, sock], [sock, o]]) { a.on('error', () => b.destroy()); a.on('close', () => b.destroy()); } }); return s;
+}
 const NAMES = ['Kai', 'น้ำฝน', 'Zed', 'มะลิ', 'Bank', 'ต้นข้าว', 'Rin', 'โอ๊ต'];
 export function fakeNaka({ key = 'gsk_local_test', base = 10, min = 30, game = 'http://localhost:4180/' } = {}) {
   const sessions = new Map(), tokens = new Map(), log = [], me = { down: false, slow: 0, sessions, tokens, log };
@@ -36,5 +42,5 @@ export function fakeNaka({ key = 'gsk_local_test', base = 10, min = 30, game = '
   }); me.server = server; me.listen = (p) => new Promise((k) => server.listen(p, () => k(server.address().port))); return me;
 }
 if (process.argv[1]?.endsWith('fake-naka.mjs')) { // the pair: platform and game server
-  const { spawn } = await import('node:child_process'); const n = fakeNaka({}); await n.listen(5190); console.log('NAKALITE stand-in  http://localhost:5190'); const c = spawn(process.execPath, ['server/index.mjs'], { stdio: 'inherit', env: { ...process.env, PORT: '4180', PLATFORM: 'naka', NAKA_API_URL: 'http://localhost:5190/api', NAKA_SERVER_KEY: 'gsk_local_test', NAKA_PENDING_FILE: '.naka-local.json' } }); c.on('exit', (k) => process.exit(k ?? 0)); process.on('exit', () => c.kill());
+  const { spawn } = await import('node:child_process'); const n = fakeNaka({ game: 'http://localhost:4181/games/krung-dead/' }); subfolder('/games/krung-dead', 4180).listen(4181); await n.listen(5190); console.log('NAKALITE stand-in  http://localhost:5190'); const c = spawn(process.execPath, ['server/index.mjs'], { stdio: 'inherit', env: { ...process.env, PORT: '4180', PLATFORM: 'naka', NAKA_API_URL: 'http://localhost:5190/api', NAKA_SERVER_KEY: 'gsk_local_test', NAKA_PENDING_FILE: '.naka-local.json' } }); c.on('exit', (k) => process.exit(k ?? 0)); process.on('exit', () => c.kill());
 }

@@ -8,8 +8,8 @@ Filled in from `GAME-SPEC.template.md` of the NAKALITE game kit. Lines marked **
 |---|---|
 | Name | KRUNG DEAD |
 | Slug | `krung-dead` |
-| Game client address | **(to fill)** `https://<service>.onrender.com/` |
-| Game server address | same host, `wss://<service>.onrender.com/ws` |
+| Game client address | **(to fill)** `https://<service>.onrender.com/` or `https://<host>/games/krung-dead/`, always with the `/` at the end |
+| Game server address | same process, WebSocket at `<game address>ws` |
 | Team / contact | **(to fill)** |
 
 ## 2. Mode
@@ -52,6 +52,8 @@ Base coins per player **(to fill)**. Shortest paid match: 120 seconds.
 ## 7. Server
 
 - Node 22.18 or newer, one long-running process (Render Starter, Singapore). It serves the page and the WebSocket.
+- Health check: `GET <game address>healthz` returns `200` `{"ok":true,"platform":"naka"}` (`standalone` when not joined to the platform).
+- One instance only: matches live in memory.
 - Undelivered results: `NAKA_PENDING_FILE`, a JSON file. It must be on a persistent disk.
 - Seat order = roster order.
 
@@ -64,6 +66,7 @@ Base coins per player **(to fill)**. Shortest paid match: 120 seconds.
 - [x] `ready`, `ended`, `leave` sent to the platform
 - [x] runs inside a frame like the platform's: wide, narrow and upright phone sizes
 - [x] tested locally against a stand-in platform (`npm run naka`, `npm test`)
+- [x] works under a subfolder behind a proxy that strips the prefix, page and WebSocket (`npm run naka` opens it that way)
 - [ ] tested once from the real staging lobby on the real host
 
 ## Known limit

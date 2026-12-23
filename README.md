@@ -71,7 +71,9 @@
 
 เล่นแล้วต่างจากโหมดปกติ: เข้าได้เฉพาะลิงก์จาก platform, ไม่มีรหัสห้อง/ปุ่มเริ่ม/เล่นอีกรอบ, เริ่มเองเมื่อทุกคนกดพร้อมหรือครบ 30 วินาที, แมตช์ละไม่เกิน 15 นาที
 
-ขึ้น Render: Build `npm install --include=dev && npm run build`, Start `npm start`, Region Singapore, แผน Starter ขึ้นไป แล้วตั้งค่าตาม `.env.example` (`PLATFORM=naka`, `NAKA_API_URL`, `NAKA_SERVER_KEY`, `TRUST_PROXY=1`, `NAKA_PENDING_FILE` ชี้ไปที่ persistent disk) ห้ามใส่ key ลงใน repo
+ขึ้น Render: Build `npm install --include=dev && npm run build`, Start `npm start`, Region Singapore, แผน Starter ขึ้นไป Health Check Path `/healthz` แล้วตั้งค่าตาม `.env.example` (`PLATFORM=naka`, `NAKA_API_URL`, `NAKA_SERVER_KEY`, `TRUST_PROXY=1`, `NAKA_PENDING_FILE` ชี้ไปที่ persistent disk) ห้ามใส่ key ลงใน repo
+
+ขึ้นเว็บของทีมใต้ `/games/krung-dead/`: ให้ proxy ตัด prefix ออก ส่งต่อทั้ง http และ WebSocket และบังคับ `/` ท้าย URL (ตัวอย่าง nginx อยู่ใน game kit หัวข้อ 9.2) รัน server ตัวเดียวต่อเกม
 
 | ไฟล์ | หน้าที่ |
 |---|---|

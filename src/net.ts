@@ -10,6 +10,9 @@ export interface End { why: 'escaped' | 'time' | 'empty'; secs: number; l: Line[
 export type Msg = { t: string; from?: number; to?: number } & Record<string, unknown>;
 const KEY = (code: string) => 'kd.seat.' + code;
 
+/** The line sits next to the page's own folder, so the game works from a domain's root and under /games/<id>/ alike. */
+export function wsUrlFor(page: string) { const u = new URL('ws', page); u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:'; return u.href; }
+
 export class Net {
   me = 0; room: Room | null = null; ping = 0; lost = ''; private ws: WebSocket | null = null; private tries = 0; private closed = false; sent = 0; heard = 0; score: Score | null = null; end: End | null = null; private pass: { token?: string; session: string } | null = null;
   on: (m: Msg) => void = () => {}; bytes: (from: number, kind: number, d: DataView) => void = () => {}; changed: () => void = () => {};
@@ -25,7 +28,7 @@ export class Net {
   join(how: 'code' | 'new' | 'quick' | 'naka', code: string, name: string, hero: string, pass = this.pass): Promise<Room> {
     this.pass = pass; const seatOf = pass ? pass.session : code;
     return new Promise((ok, no) => {
-      const url = new URL('ws', location.href.split(/[?#]/)[0]); url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'; const ws = (this.ws = new WebSocket(url)); ws.binaryType = 'arraybuffer'; let sat = false;
+      const ws = (this.ws = new WebSocket((import.meta.env.VITE_WS_URL as string | undefined) || wsUrlFor(location.href))); ws.binaryType = 'arraybuffer'; let sat = false;
       const kept = seatOf && !/[?&]fresh/.test(location.search) && brief.getItem(KEY(seatOf)); const slow = setTimeout(() => { if (!sat) { this.closed = true; ws.close(); no(new Error('เซิร์ฟเวอร์ห้องไม่ตอบ')); } }, pass ? 20000 : 9000);
       ws.onopen = () => { this.tries = 0; this.send({ t: 'join', how: pass ? 'naka' : kept ? 'back' : how, code, name, hero, key: kept || undefined, ...pass }); };
       ws.onmessage = (e) => {
