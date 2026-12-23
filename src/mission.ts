@@ -10,6 +10,7 @@ export const STEPS: Record<ModeId, Both[]> = { escape: [both('Find 3 fuses', '�
 export interface Crate { id: number; p: THREE.Vector3; o: THREE.Object3D | null }
 export const floorName = (p: THREE.Vector3) => { const mall = p.z < -19 && p.z > -121 && p.x > -26 && p.x < 87, on = Math.abs(p.x) < 118 && p.z > -12 && p.z < 13; return p.y > 17 ? L('Platforms 3 and 4', 'ชานชาลา ๓ และ ๔') : p.y > 11 ? (mall ? L('Mall, level 1', 'ห้าง ชั้น 1') : L('Platforms 1 and 2', 'ชานชาลา ๑ และ ๒')) : p.y > 5 ? (mall ? L('Mall, level M', 'ห้าง ชั้น M') : on ? L('Ticket hall', 'ชั้นขายตั๋ว') : L('Skywalk', 'สกายวอล์ค')) : mall && p.z < -44 ? L('Mall, level G', 'ห้าง ชั้น G') : p.z > 14 && p.x > -270 && p.x < 180 ? L('Siam Square', 'สยามสแควร์') : L('Rama I Road', 'ถนนพระราม ๑'); };
 
+export interface Head { n: string; pips: [done: number, of: number] | null; title: string; note: string }
 export class Mission {
   mode: ModeId = 'escape'; stage = 0; got = [false, false, false]; hold = 0; /** the circle, and how many there have been */ zone: THREE.Vector3 | null = null; zones = 0; crates: Crate[] = []; mine = 0; bosses = 0; prey: THREE.Vector3 | null = null; /** seconds gone and left, by the referee's clock */ past = 0; rest = 300; inside = false; private ring: THREE.Mesh; private lights: THREE.Mesh[] = []; path: THREE.Vector3[] = []; left = 0; private items: THREE.Group[] = []; private cabinet!: THREE.Group; private arrows: THREE.InstancedMesh; private t = 0; private beacon: THREE.Mesh;
   constructor(private world: World, scene: THREE.Scene) {
@@ -41,14 +42,16 @@ export class Mission {
   /** Where the next thing is, or where you stand when there is none. */
   target(from: THREE.Vector3): THREE.Vector3 { this.eye.copy(from); return this.goal ?? from; }
   where(from: THREE.Vector3) { return floorName(this.target(from)); }
-  /** The corner of the screen: a number, what to do, a line about it, and how far along it is. */
-  head(from: THREE.Vector3): { n: string; title: string; note: string; f: number } {
-    const g = this.goal, spot = g ? floorName(g) : '', got = this.got.filter(Boolean).length, title = t(STEPS[this.mode][Math.min(this.stage, STEPS[this.mode].length - 1)]); void from;
-    if (this.mode === 'escape') return this.defending ? { n: '2', title: L('Power is coming, hold on', 'ไฟกำลังมา ต้านไว้'), note: L(`Stay near the fuse box, ${Math.ceil(this.hold)} s to go`, `อีก ${Math.ceil(this.hold)} วินาที อยู่ใกล้ตู้ไฟ`), f: 1 - this.hold / RULES.hold } : { n: String(this.stage + 1), title, note: this.stage === 0 ? L(`${got} of 3. Next: ${spot}`, `ได้แล้ว ${got} จาก 3 ตัว ตัวถัดไปอยู่${spot}`) : L(`Go to: ${spot}`, `อยู่ที่${spot}`), f: this.stage === 0 ? got / 3 : 0 };
-    if (this.mode === 'stand') return { n: String(Math.min(6, this.wave)), title: L(`Wave ${Math.min(6, this.wave)} of 6`, `คลื่นที่ ${Math.min(6, this.wave)} จาก 6`), note: L('Kill as many as you can', 'ฆ่าให้ได้มากสุด'), f: (this.past % RULES.wave) / RULES.wave };
-    if (this.mode === 'zone') { const w = Math.max(0, Math.ceil(RULES.zoneEvery - (this.past % RULES.zoneEvery))); return { n: String(w), title: this.inside ? L('In the light, scoring', 'อยู่ในวง ได้แต้มอยู่') : title, note: this.inside ? L('Hold it. The light moves at zero', 'ยันไว้ วงย้ายเมื่อเลขหมด') : spot ? L(`The light is at: ${spot}`, `วงอยู่ที่${spot}`) : L('The first light is coming', 'รอวงแรก'), f: 1 - w / RULES.zoneEvery }; }
-    if (this.mode === 'hunt') return { n: String(Math.min(RULES.bosses, this.bosses + 1)), title: this.prey ? L(`Boss ${Math.min(RULES.bosses, this.bosses + 1)} of ${RULES.bosses}`, `บอสตัวที่ ${Math.min(RULES.bosses, this.bosses + 1)} จาก ${RULES.bosses}`) : L('The next boss is coming', 'บอสตัวต่อไปกำลังมา'), note: this.prey ? L('Shoot the glowing growths on it', 'ยิงก้อนเรืองแสงบนตัวมัน') : L('Stock up on ammo', 'เก็บกระสุนให้พร้อม'), f: this.bosses / RULES.bosses };
-    return { n: String(this.mine), title, note: spot ? L(`Nearest crate: ${spot}`, `ลังใกล้สุดอยู่${spot}`) : L('More crates on the way', 'ลังใหม่กำลังมา'), f: 0 };
+  /** Which picture stands for what there is to do now (public/ui). */
+  get icon() { return this.mode === 'escape' ? (['fuse', 'box', 'train'][this.stage] ?? 'train') : { stand: 'horde', zone: 'ring', hunt: 'boss', loot: 'crate' }[this.mode]; }
+  /** The corner of the screen: a number or a row of pips that always shows, and the words behind them for when they are wanted. */
+  head(): Head {
+    const g = this.goal, spot = g ? floorName(g) : '', got = this.got.filter(Boolean).length, title = t(STEPS[this.mode][Math.min(this.stage, STEPS[this.mode].length - 1)]), at = (en: string, th: string) => (spot ? L(`${en}${spot}`, `${th}${spot}`) : '');
+    if (this.mode === 'escape') return this.defending ? { n: String(Math.ceil(this.hold)), pips: null, title: L('Hold on', 'ต้านไว้'), note: L('Stay near the fuse box', 'อยู่ใกล้ตู้ไฟ') } : { n: '', pips: this.stage ? null : [got, 3], title, note: at('', '') };
+    if (this.mode === 'stand') return { n: '', pips: [Math.min(6, this.wave), 6], title: '', note: '' };
+    if (this.mode === 'zone') return { n: this.zone ? String(Math.max(0, Math.ceil(RULES.zoneEvery - (this.past % RULES.zoneEvery)))) : '', pips: null, title, note: at('', '') };
+    if (this.mode === 'hunt') return { n: '', pips: [this.bosses, RULES.bosses], title, note: this.prey ? L('Shoot the glowing growths', 'ยิงก้อนเรืองแสง') : '' };
+    return { n: String(this.mine), pips: null, title, note: at('', '') };
   }
   sync() { this.items.forEach((o, i) => (o.visible = this.mode === 'escape' && this.stage === 0 && !this.got[i])); this.cabinet.visible = this.mode === 'escape'; }
   next() { this.stage++; this.sync(); }

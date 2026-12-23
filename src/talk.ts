@@ -30,5 +30,7 @@ export class Talk {
   /** The dead calling: one at a time, never in a chorus. */
   lure(who: Who, id: number, at: Vector3) { const now = performance.now() / 1000; if (now < this.lured) return false; const ok = this.cue(who, 'call', { at: at.clone(), key: 'z' + id, force: true }) >= 0; if (ok) this.lured = now + 5 + Math.random() * 5; return ok; }
   private show(name: string, q: Line, secs: number, odd: boolean) { put(this.sub, () => (name ? `${name}: ` : '') + L(q.en, q.th)); this.sub.classList.toggle('odd', odd); this.sub.style.opacity = '1'; clearTimeout(this.hide); this.hide = window.setTimeout(() => (this.sub.style.opacity = '0'), Math.max(1.4, secs + 0.4) * 1000); }
+  /** Words for somebody whose line is written elsewhere. */
+  caption(line: string, secs: number) { put(this.sub, () => line); this.sub.classList.remove('odd'); this.sub.style.opacity = '1'; clearTimeout(this.hide); this.hide = window.setTimeout(() => (this.sub.style.opacity = '0'), secs * 1000); }
   hush() { for (const b of this.busy.values()) b.stop(); this.busy.clear(); this.sub.style.opacity = '0'; }
 }
