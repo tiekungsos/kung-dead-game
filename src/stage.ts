@@ -53,16 +53,22 @@ export class Stage {
 
   /** Everybody in the room, as they have dressed themselves: who they chose to be and what they carry. */
   crew = new Map<number, Acting & { hero: Hero; id: HeroId | ''; head: THREE.Vector3 }>();
+  /** They wait instead of greeting: there is nothing to greet. */ hushed = false;
   squad(dt: number, cam: THREE.PerspectiveCamera, torch: THREE.SpotLight, seats: { id: number; hero: HeroId; gun: Gun; here: boolean }[], me: number, ground: (x: number, z: number) => number) {
     this.show(true); this.sign.visible = false; for (const id of IDS) this.cast[id].root.visible = false; for (const [id, c] of this.crew) if (!seats.some((s) => s.id === id)) { c.hero.root.removeFromParent(); c.held?.o.removeFromParent(); this.crew.delete(id); }
     const wide = innerWidth / innerHeight, tall = wide < 1, n = seats.length, row = tall ? (n > 4 ? Math.ceil(n / 2) : n) : n, step = tall ? 0.78 : n > 5 ? 0.82 : 0.98, half = Math.max(1.5, ((row - 1) * step) / 2 + 0.75); this.sway += dt; cam.fov = 40; const far = Math.max(tall ? 7.2 : 4.4, (half * (n > 4 ? 1.1 : 1)) / (Math.tan(0.349) * wide)); // step back until everyone is in the picture
     cam.position.set(AT.x, 1.42 + Math.sin(this.sway * 0.31) * 0.02, AT.z + Math.sin(this.sway * 0.17) * 0.1); this.look.set(AT.x + far, tall ? -0.62 : 0.98, AT.z - (tall || n > 4 ? 0 : far * 0.17)); cam.lookAt(this.look); cam.updateProjectionMatrix(); cam.updateMatrixWorld(true); torch.position.set(AT.x - 0.4, 3.3, AT.z - 1.1); torch.target.position.set(AT.x + far, 1, AT.z); torch.intensity = 26 + far * 5;
     seats.forEach((s, i) => {
       let c = this.crew.get(s.id); if (!c) this.crew.set(s.id, (c = { t: 0, held: null, hero: this.make(), id: '', head: new THREE.Vector3() })); if (c.id !== s.hero) { c.id = s.hero; c.t = 0; void c.hero.use(s.hero); }
-      const back = i >= row ? 1 : 0, k = i - back * row, m = back ? n - row : row, x = AT.x + far + back * 1.15 - (s.id === me ? 0.28 : 0) + Math.abs(k - (m - 1) / 2) * 0.1, z = AT.z + (k - (m - 1) / 2) * step + back * step * 0.5; this.v.set(x, ground(x, z), z); c.hero.root.visible = s.here && c.hero.ready; if (c.held && !s.here) c.held.o.visible = false; if (s.here) this.act(c.hero, s.hero, true, dt * (0.92 + (s.id % 5) * 0.05), Math.atan2(cam.position.x - x, cam.position.z - z) + Math.PI, cam.position, s.gun, c); c.head.set(x, this.v.y + 1.77 * (c.hero.size || 1), z);
+      const back = i >= row ? 1 : 0, k = i - back * row, m = back ? n - row : row, x = AT.x + far + back * 1.15 - (s.id === me ? 0.28 : 0) + Math.abs(k - (m - 1) / 2) * 0.1, z = AT.z + (k - (m - 1) / 2) * step + back * step * 0.5; this.v.set(x, ground(x, z), z); c.hero.root.visible = s.here && c.hero.ready; if (c.held && !s.here) c.held.o.visible = false; if (s.here) this.act(c.hero, s.hero, !this.hushed, dt * (0.92 + (s.id % 5) * 0.05), Math.atan2(cam.position.x - x, cam.position.z - z) + Math.PI, cam.position, s.gun, c); c.head.set(x, this.v.y + 1.77 * (c.hero.size || 1), z);
     });
   }
 
+  /** The end of the night: the same people, seen from a little further off, and closer as the seconds pass. Gives how far away they stand. */
+  last(dt: number, cam: THREE.PerspectiveCamera, torch: THREE.SpotLight, seats: { id: number; hero: HeroId; gun: Gun; here: boolean }[], first: number, ground: (x: number, z: number) => number, since: number, won: boolean) {
+    this.hushed = !won; this.squad(dt, cam, torch, seats, first, ground); const far = this.look.x - AT.x, k = 1 - Math.min(1, since / 9), tall = innerWidth < innerHeight; cam.fov = 43; cam.position.x = AT.x + 0.35 - 1.5 * k * k * k; cam.position.y = 1.3; this.look.y = tall ? 0.55 : 1.42; this.look.z = AT.z; cam.lookAt(this.look); cam.updateProjectionMatrix(); cam.updateMatrixWorld(true);
+    torch.position.set(AT.x + 0.2, won ? 2.6 : 3.6, AT.z + 1.5); torch.target.position.set(AT.x + far, won ? 1.1 : 1.3, AT.z); torch.intensity = (won ? 15 : 17) + far * 3; return AT.x + far;
+  }
   frame(dt: number, time: number, cam: THREE.PerspectiveCamera, torch: THREE.SpotLight, pick: HeroId, ground: (x: number, z: number) => number, gun: Gun) {
     this.show(true); const tall = innerWidth < innerHeight, short = innerHeight < 500, k = tall ? 2.35 : 3.5; this.sway += dt;
     const wide = innerWidth / innerHeight; cam.fov = tall ? 52 : wide < 1.72 ? 2 * Math.atan(0.73 / wide) * 57.3 : 46; /* a squarer frame sees as far to the sides, so nobody is cut off */ cam.position.set(AT.x + (tall ? -1.6 : 0), 1.32 + Math.sin(this.sway * 0.31) * 0.03, AT.z + Math.sin(this.sway * 0.17) * 0.16); this.look.set(AT.x + 20, tall ? 1.5 : short ? 1.7 : 2.5, AT.z + (tall ? 0.6 : 0)); cam.lookAt(this.look); cam.updateProjectionMatrix(); cam.updateMatrixWorld(true);

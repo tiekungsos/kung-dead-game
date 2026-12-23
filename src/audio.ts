@@ -127,6 +127,8 @@ export class Sound {
   rev(p: Vector3) { const n = this.at(p, 0.5, 16); if (!n) return; for (const [d, l, a, b] of [[0, 0.5, 70, 210], [0.45, 1.1, 120, 330]]) { this.tone(n, 'sawtooth', a, b, l, 0.4, d); this.tone(n, 'square', a / 2, b / 2, l, 0.3, d); this.burst(n, 'bandpass', a * 5, b * 5, l, 0.4, d); } }
   /** A big lamp struck: the relay, then the hum of it. */
   relay(p: Vector3) { const n = this.at(p, 0.9, 40); if (!n) return; this.burst(n, 'lowpass', 1300, 90, 0.3, 1); this.tone(n, 'sine', 62, 40, 0.5, 0.7); this.tone(n, 'sawtooth', 100, 100, 5, 0.035); this.tone(n, 'sawtooth', 200.7, 200.7, 5, 0.02); }
+  /** A temple bell, far across the water: what a night here ends on. */
+  bell(high = false) { const n = this.at(null, 0.85); if (!n) return; const f = high ? 236 : 148; for (const [k, g, l] of [[0.5, 0.5, 7], [1, 0.62, 5.6], [1.004, 0.4, 5.6], [1.19, 0.3, 3.8], [1.5, 0.2, 2.8], [2, 0.24, 2.4], [2.74, 0.13, 1.5], [3.76, 0.08, 0.9], [5.4, 0.05, 0.5]]) this.tone(n, 'sine', f * k, f * k * 0.998, l, g); this.burst(n, 'bandpass', 900, 300, 0.05, 0.35); }
   /** Your own heart, for some seconds. */
   heart(secs: number) { const n = this.at(null, 0.8); if (n) for (let t = 0; t < secs; t += 0.78) { this.tone(n, 'sine', 62, 34, 0.17, 1, t); this.tone(n, 'sine', 54, 30, 0.15, 0.7, t + 0.24); } }
   hiss(p: Vector3) { this.sample('hiss', p, 0.7, 12); }
