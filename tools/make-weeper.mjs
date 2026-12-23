@@ -1,0 +1,18 @@
+// The weeping woman's raw voice, made once with Paxa Labs: node tools/make-weeper.mjs [--plan]. Goes to ../art/downloads/weeper;
+// tools/weeper.py turns it into the ghost of public/voices. The key is read like in make-voices.mjs and is never printed.
+import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto'; import { fileURLToPath } from 'node:url';
+const here = path.dirname(fileURLToPath(import.meta.url)), OUT = path.join(here, '../../art/downloads/weeper'), KEYFILE = path.join(here, '../../.paxa-key'), LIMIT = +(process.env.PAXA_MAX_CREDITS ?? 12);
+const TAKES = {
+  weep: ['[a young woman sobbing quietly, breath catching, heartbroken] ฮือ... ฮือ ฮือ... ฮึก... ฮือ...', '[weeping softly to herself, nose blocked, trembling] ฮึก... ฮือ... ฮือออ... ฮึก ฮึก...', '[crying hard, long wailing sobs] ฮือออ... ฮือออออ... ฮึก... ฮือออ...', '[sobbing, whimpering, barely able to breathe] อื้อ... ฮือ... ฮึก... อื้ออ... ฮือ...', '[crying and moaning in grief, slow] โฮ... โฮออ... ฮึก... ฮือออ...', '[whispering through tears, broken voice] ฮึก... ทำไม... ทำไมทิ้งกัน... ฮือ...'],
+  shriek: ['[screaming at the top of her lungs, insane, piercing] กรี๊ดดดดดดด!!!', '[a blood-curdling shriek of rage] อ๊ากกกกก! กรี๊ดดดดดด!!', '[screaming hysterically, voice cracking] กรี๊ดดด! กรี๊ดดดดดด!!!', '[furious wail that rises into a scream] ฮืออออ... อ๊าาาาากกก!!!'],
+  wail: ['[crying out in pain, sobbing] โอ๊ยยย! ฮือออ...', '[sharp cry of pain, then a sob] อ๊าย! ฮึก...', '[hurt, gasping scream] กรี๊ด! โอ๊ย...'],
+  fade: ['[long dying wail, fading away to nothing] อ๊าาาา... ฮือออ... ออออ...', '[last scream turning into quiet sobbing] กรี๊ดดด... ฮือ... ฮือ...'],
+  laugh: ['[crying that slowly turns into a mad giggle] ฮือ... ฮึ... ฮิ ฮิ ฮิ... ฮิ ฮิ ฮิ ฮิ...'],
+};
+const V = [['chormuang', 0.92], ['woon', 0.95]], jobs = []; for (const [k, l] of Object.entries(TAKES)) l.forEach((text, i) => { const [voice, speed] = V[i % 3 === 2 ? 1 : 0]; const file = `${k}${i}.mp3`; if (!fs.existsSync(path.join(OUT, file))) jobs.push({ file, body: { text, voice, model: 'paxa-tts-flash-v2', format: 'mp3', speed, language: 'th' } }); });
+const n = jobs.reduce((s, j) => s + Math.max(10, [...j.body.text].length), 0) / 100; console.log(`${jobs.length} takes, about ${n.toFixed(1)} credits (limit ${LIMIT})`); if (process.argv.includes('--plan') || n > LIMIT) process.exit(0);
+const key = (process.env.PAXA_API_KEY ?? (fs.existsSync(KEYFILE) ? fs.readFileSync(KEYFILE, 'utf8') : '')).trim(); if (!key) { console.log('No key'); process.exit(2); } fs.mkdirSync(OUT, { recursive: true }); let spent = 0;
+for (let at = 0, tries = 0; at < jobs.length; ) { const { file, body } = jobs[at], r = await fetch('https://api.paxalabs.com/v1/tts', { method: 'POST', headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json', 'idempotency-key': 'kd-weeper-' + crypto.createHash('sha1').update(JSON.stringify(body)).digest('hex').slice(0, 16) }, body: JSON.stringify(body) }).catch(() => null);
+  if (r?.ok) { fs.writeFileSync(path.join(OUT, file), Buffer.from(await r.arrayBuffer())); spent += +(r.headers.get('x-credits-charged') ?? 0); console.log(++at, file); tries = 0; const per = +(r.headers.get('x-ratelimit-limit') ?? 0); if (per) await new Promise((q) => setTimeout(q, 61000 / per)); continue; }
+  if ([401, 402, 403].includes(r?.status)) { console.log('stopped', r.status); break; } if (!r || r.status === 429 || r.status >= 500) { if (++tries > 6) { console.log('stopped: too many tries'); break; } await new Promise((q) => setTimeout(q, 1000 * +(r?.headers.get('retry-after') ?? 6))); continue; } console.log('skipped', file, r.status); at++; }
+console.log(`done, ${spent.toFixed(2)} credits used`);

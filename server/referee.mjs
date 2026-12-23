@@ -6,7 +6,7 @@ import { MODES, RULES } from './modes.mjs';
 
 export const LIMIT = { evidence: 14, range: 135, burst: 80, rate: 10, births: 26 };
 /** Points for each kind. Same table as TYPE.pay in src/main.ts. */
-export const POINTS = { drowned: 50, runner: 70, swimmer: 110, climber: 110, bloater: 160, mimic: 180, hunter: 2000, leaper: 120, siren: 200, spitter: 140, imp: 60, riot: 160, charger: 260 };
+export const POINTS = { drowned: 50, runner: 70, swimmer: 110, climber: 110, bloater: 160, mimic: 180, hunter: 2000, leaper: 120, siren: 600, spitter: 140, imp: 60, riot: 160, charger: 260 };
 const HEAD = 1.5, ELITE = 1500, KNEEL = 300, num = (v) => (Number.isFinite(v) ? v : 0), spot = (p) => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite), HARM = new Set(['shot', 'slash', 'throw', 'shell', 'barrel', 'hits', 'burn', 'shock', 'wshock']);
 
 export class Referee {
