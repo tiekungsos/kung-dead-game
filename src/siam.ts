@@ -61,6 +61,8 @@ export class World {
   trace(ray: THREE.Ray, far: number) { return this.space.trace(ray, far); }
   get hitNormal() { return this.space.hitNormal; }
   get hitKind() { return this.space.hitKind; }
+  /** The lamp that throws the shadow of somebody standing here: where it is and how strongly it lights them. */
+  lampOver(x: number, y: number, z: number, out: { x: number; y: number; z: number; k: number }) { out.k = 0; for (const p of this.pool) { if (p.l.intensity < 0.5 || p.l.position.y < y + 1.9) continue; const d = Math.hypot(p.l.position.x - x, p.l.position.y - y, p.l.position.z - z), k = p.l.intensity / (Math.pow(d, 1.5) + 1.6) * Math.max(0, 1 - (d / p.l.distance) ** 4); if (k > out.k) { out.k = k; out.x = p.l.position.x; out.y = p.l.position.y; out.z = p.l.position.z; } } return out; }
   strike() { this.flash = 1; this.onThunder(); }
   light(x: number, y: number, z: number, c: number, k = 26, r = 18, bad = 0) { this.lamps.push({ x, y, z, c, k: k * 0.42, r, bad }); }
 
