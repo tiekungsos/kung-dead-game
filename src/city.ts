@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { loadGlb } from './load';
 import { coarse, ready, shade } from './flock';
-import { Things, type Look, type Thing } from './things';
+import { Things, type Look, type Thing, rocking, tilted, type Rock } from './things';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export const LAYERS = ['plaster', 'roof', 'steel', 'wood', 'concrete', 'tile', 'door', 'gable'] as const;
@@ -16,7 +16,9 @@ export const FINISH: Record<string, [string, number, number, number, number, num
 export type Piece = 'wr_bus' | 'wr_pickup' | 'wr_van' | 'wr_burnt' | 'wr_sand' | 'wr_barrier' | 'wr_fence' | 'wr_tent' | 'wr_tower' | 'wr_crates' | 'wr_body' | 'wr_bodies' | 'wr_bags' | 'wr_rubble' | 'wr_float' | 'wr_drum' | 'st_vault' | 'st_wing' | 'st_column' | 'st_lift' | 'st_escalator' | 'st_guard' | 'st_doors' | 'st_clock' | 'st_bench' | 'st_lean' | 'st_roof' | 'st_cabinet' | 'st_gate' | 'st_booth' | 'st_machine' | 'st_hall' | 'st_hallmid' | 'st_kiosk' | 'bts_cab' | 'bts_mid' | 'bike_red' | 'bike_black' | 'bike_blue' | 'bike_white' | 'sg_shut' | 'sg_roll' | 'sg_fashion' | 'sg_cafe' | 'sg_silver' | 'sg_gold' | 'sg_food' | 'sg_cute' | 'su_block' | 'su_balc' | 'su_bill' | 'su_batten' | 'su_glass' | 'su_plain' | 'su_box' | 'su_yellow' | 'su_mural' | 'sa_shed' | 'sa_win' | 'sa_terrace' | 'bacc' | 'mbk' | 'temple' | 'taxi' | 'taxi_pink' | 'tuktuk' | 'tuktuk_red' | 'boat' | 'stall0' | 'stall1' | 'stall2' | 'cart';
 export const PIECES: Piece[] = ['wr_sand', 'wr_barrier', 'wr_fence', 'wr_tent', 'wr_tower', 'wr_crates', 'wr_body', 'wr_bodies', 'wr_bags', 'wr_rubble', 'wr_float', 'wr_drum', 'st_vault', 'st_wing', 'st_column', 'st_lift', 'st_escalator', 'st_guard', 'st_doors', 'st_clock', 'st_bench', 'st_lean', 'st_roof', 'st_cabinet', 'st_gate', 'st_booth', 'st_machine', 'st_hall', 'st_hallmid', 'st_kiosk', 'bts_cab', 'bts_mid', 'sg_shut', 'sg_roll', 'sg_fashion', 'sg_cafe', 'sg_silver', 'sg_gold', 'sg_food', 'sg_cute', 'su_block', 'su_balc', 'su_bill', 'su_batten', 'su_glass', 'su_plain', 'su_box', 'su_yellow', 'su_mural', 'sa_shed', 'sa_win', 'sa_terrace', 'bacc', 'mbk', 'temple', 'boat'];
 
-interface Copy { m: THREE.Matrix4; x: number; z: number; r: number; lit: number }
+interface Copy { m: THREE.Matrix4; x: number; z: number; r: number; lit: number; rock?: Rock; now?: THREE.Matrix4; i?: number }
+/** What gives when it is struck: stiffness, damping, and how far a blow tips it. */
+const GIVES: Partial<Record<Piece, [number, number, number]>> = { wr_fence: [170, 6, 0.55], wr_drum: [150, 6.5, 0.2], wr_crates: [210, 11, 0.14], wr_tent: [40, 3, 0.05], wr_bags: [120, 12, 0.12], wr_barrier: [300, 14, 0.06], wr_float: [16, 1.6, 0.4] };
 
 /** Vehicles, bikes and food carts have models of their own; a name asks for a kind and a coat of paint. */
 const PAINTS: Record<string, [Thing, Look[]]> = {
@@ -86,14 +88,24 @@ export class City {
     }
   }
 
+  private moving: [Piece, Copy][] = []; private afloat: Copy[] = [];
+  nudge(x: number, z: number, dx: number, dz: number, power: number, reach = 0.4) {
+    this.things.nudge(x, z, dx, dz, power, reach); for (const n in GIVES) { const [k, g, soft] = GIVES[n as Piece]!; for (const q of this.copies.get(n as Piece) ?? []) { const ex = q.x - x, ez = q.z - z; if (ex * ex + ez * ez > ((q.r - 1) * 0.75 + reach) ** 2) continue; const R = (q.rock ??= { x: 0, z: 0, vx: 0, vz: 0, k, c: g }), v = power * soft; R.vx = Math.max(-2, Math.min(2, R.vx + dz * v)); R.vz = Math.max(-2, Math.min(2, R.vz - dx * v)); if (n !== 'wr_float' && !this.moving.some((m) => m[1] === q)) this.moving.push([n as Piece, q]); } }
+  }
+  private lap = new THREE.Matrix4();
+  /** What was struck swings back; what floats rides the water. */
+  sway(dt: number, t: number) {
+    this.things.sway(dt); for (let i = this.moving.length - 1; i >= 0; i--) { const [n, q] = this.moving[i], on = rocking(q.rock!, dt), m = this.mesh.get(n)!; if (!on) { q.rock = undefined; this.moving.splice(i, 1); } if (q.i === undefined || q.i < 0 || q.i >= m.count) continue; m.setMatrixAt(q.i, on ? tilted(q.m, q.rock!, (q.now ??= new THREE.Matrix4())) : q.m); m.instanceMatrix.needsUpdate = true; }
+    const f = this.mesh.get('wr_float'); if (!f || !this.afloat.length) return; for (const q of this.afloat) { if (q.i === undefined || q.i < 0 || q.i >= f.count) continue; const R = (q.rock ??= { x: 0, z: 0, vx: 0, vz: 0, k: 16, c: 1.6 }); rocking(R, dt); const s = q.x * 1.7 + q.z * 0.9, x = R.x, z = R.z; R.x = x + Math.sin(t * 1.1 + s) * 0.028; R.z = z + Math.sin(t * 0.83 + s * 1.3) * 0.032; tilted(q.m, R, this.lap); R.x = x; R.z = z; const E = this.lap.elements; E[12] += Math.sin(t * 0.21 + s) * 0.16; E[13] += Math.sin(t * 1.25 + s) * 0.016; E[14] += Math.cos(t * 0.17 + s) * 0.16; f.setMatrixAt(q.i, this.lap); } f.instanceMatrix.needsUpdate = true;
+  }
   /** Keep only copies near and in front of the camera. */
   update(t: number, cam: THREE.Camera, far: number, fine = 26, wet = 0.8) {
     this.things.update(cam, far, fine, wet);
     this.time.value = t; const d = cam.getWorldDirection(new THREE.Vector3()); if (d.dot(this.dir) > 0.996 && cam.position.distanceToSquared(this.at) < 1) return; this.dir.copy(d); this.at.copy(cam.position);
     for (const [n, c] of this.copies) {
       const reach = n.startsWith('wr_') && !/bus|van|pickup|burnt|tent|tower/.test(n) ? far * 0.44 : far, mesh = this.mesh.get(n)!, low = this.small.get(n)!, lit = mesh.geometry.attributes.lit as THREE.InstancedBufferAttribute, dim = low.geometry.attributes.lit as THREE.InstancedBufferAttribute, near: [number, Copy][] = []; let k = 0, j = 0;
-      for (const i of c) { const dx = i.x - this.at.x, dz = i.z - this.at.z, dist = Math.hypot(dx, dz); if (dist - i.r > reach || (dist > i.r + 1 && dx * d.x + dz * d.z < -i.r)) continue; if (dist - i.r > fine) { low.setMatrixAt(j, i.m); dim.setX(j++, i.lit); } else near.push([dist - i.r, i]); }
-      near.sort((a, b) => a[0] - b[0]); let c0 = 0; for (const [q, i] of near) { mesh.setMatrixAt(k, i.m); lit.setX(k++, i.lit); if (q < 13) c0 = k; } mesh.userData.close = c0; low.count = j; low.visible = j > 0; low.instanceMatrix.needsUpdate = dim.needsUpdate = j > 0;
+      for (const i of c) { const dx = i.x - this.at.x, dz = i.z - this.at.z, dist = Math.hypot(dx, dz); i.i = -1; if (dist - i.r > reach || (dist > i.r + 1 && dx * d.x + dz * d.z < -i.r)) continue; if (dist - i.r > fine) { low.setMatrixAt(j, i.m); dim.setX(j++, i.lit); } else near.push([dist - i.r, i]); }
+      near.sort((a, b) => a[0] - b[0]); let c0 = 0; if (n === 'wr_float') this.afloat = near.map((v) => v[1]); for (const [q, i] of near) { i.i = k; mesh.setMatrixAt(k, i.rock && i.now ? i.now : i.m); lit.setX(k++, i.lit); if (q < 13) c0 = k; } mesh.userData.close = c0; low.count = j; low.visible = j > 0; low.instanceMatrix.needsUpdate = dim.needsUpdate = j > 0;
       mesh.count = k; mesh.visible = k > 0; mesh.instanceMatrix.needsUpdate = true; lit.needsUpdate = true;
     }
   }

@@ -42,7 +42,7 @@ export class Fx {
     const rm = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
       vertexShader: 'varying vec2 u; varying float t; void main(){ u=uv*2.-1.; t=instanceMatrix[1][1]; mat4 m=instanceMatrix; m[1][1]=1.; gl_Position=projectionMatrix*modelViewMatrix*m*vec4(position,1.); }',
-      fragmentShader: 'varying vec2 u; varying float t; void main(){ float d=length(u); float a=smoothstep(.12,.0,abs(d-.85*t-.08))+.5*smoothstep(.1,.0,abs(d-.5*t)); a*=(1.-t)*.3*step(d,1.); gl_FragColor=vec4(.62,.72,.76,a); }',
+      fragmentShader: 'varying vec2 u; varying float t; void main(){ float d=length(u); float a=smoothstep(.12,.0,abs(d-.85*t-.08))+.5*smoothstep(.1,.0,abs(d-.5*t)); a*=(1.-t)*(1.-t)*.16*step(d,1.); gl_FragColor=vec4(.62,.72,.76,a); }',
     });
     this.rings = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), rm, MAXR); this.rings.frustumCulled = false; this.rings.layers.set(1); this.rings.position.y = WATER + 0.015; scene.add(this.rings);
     for (let i = 0; i < MAXR; i++) this.ring.push({ x: 0, z: 0, t: 1, s: 0 });
@@ -112,7 +112,8 @@ export class Fx {
     for (let i = 0; i < n * 2; i++) { const o = Math.random() * 6.28, k = Math.random() * 0.9; this.particle(p, Math.cos(o) * k, 1.4 + Math.random() * 2.9, Math.sin(o) * k, 0.3, 0.35, 0.37, 0.75, 0.014 + Math.random() * 0.035, 0.6, 9.8, DROP); }
     for (let i = 0; i < 1 + n * 0.3; i++) this.particle(p, (Math.random() - 0.5) * 0.4, 0.9 + Math.random(), (Math.random() - 0.5) * 0.4, 0.25, 0.29, 0.31, 0.3, 0.12 + Math.random() * 0.1, 0.35, 5, SMOKE, 2.5, 1); this.ripple(p.x, p.z, 0.8);
   }
-  ripple(x: number, z: number, s: number) { const r = this.ring[this.ringNext]; this.ringNext = (this.ringNext + 1) % MAXR; r.x = x; r.z = z; r.t = 0; r.s = s; }
+  /** where real water takes the push instead of a painted ring */ wave: ((x: number, z: number, s: number) => void) | null = null;
+  ripple(x: number, z: number, s: number) { if (this.wave) { this.wave(x, z, s); return; } const r = this.ring[this.ringNext]; this.ringNext = (this.ringNext + 1) % MAXR; r.x = x; r.z = z; r.t = 0; r.s = s; }
 
   private light(p: THREE.Vector3, color: number, power: number, len: number) {
     const f = this.flashes[0].t <= this.flashes[1].t ? this.flashes[0] : this.flashes[1]; f.light.color.set(color); f.light.position.copy(p); f.t = f.len = len; f.power = power;

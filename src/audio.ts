@@ -118,6 +118,8 @@ export class Sound {
   thunder() { const n = this.at(null, 0.6); if (n) for (let i = 0; i < 4; i++) this.burst(n, 'lowpass', 420, 40, 1.8, 0.7 - i * 0.12, 0.5 + i * 0.38 + Math.random() * 0.2); }
   shock(p: Vector3) { const n = this.at(p, 0.8, 24); if (n) for (let i = 0; i < 14; i++) { this.tone(n, 'square', 90 + Math.random() * 60, 60, 0.1, 0.22, i * 0.16); this.burst(n, 'highpass', 4000, 2500, 0.07, 0.4, i * 0.16 + Math.random() * 0.1); } }
   groan(p: Vector3, fast: boolean, pitch = 1) { this.cry(p, fast ? 'rage' : 'groan', pitch); }
+  /** A light thing knocked about. */
+  knock(p: Vector3, how: 'soft' | 'hollow' | 'metal', v: number) { const k = Math.min(1, v / 5), n = this.at(p, 0.1 + 0.4 * k, 11); if (!n) return; if (how === 'metal') { for (const [f, g] of [[390, 0.5], [1130, 0.3], [2470, 0.16]]) this.tone(n, 'sine', f * (0.94 + Math.random() * 0.12), f * 0.985, 0.1 + 0.28 * k, g); this.burst(n, 'highpass', 2600, 1400, 0.02, 0.5); } else if (how === 'hollow') { this.tone(n, 'triangle', 250 + Math.random() * 120, 170, 0.06, 0.55); this.burst(n, 'bandpass', 900 + Math.random() * 500, 420, 0.05, 0.9); } else this.burst(n, 'lowpass', 700, 160, 0.09, 1); }
   thud(p: Vector3) { const n = this.at(p, 1.1, 16); if (n) { this.tone(n, 'sine', 62, 26, 0.4, 1); this.burst(n, 'lowpass', 300, 50, 0.3, 0.7); } }
   roar(p: Vector3) { this.sample('groan', p, 1.6, 42, 0.52); this.sample('rage', p, 1.3, 42, 0.45); const n = this.at(p, 0.8, 40); if (n) this.tone(n, 'sine', 58, 29, 1.8, 0.8); }
   scream(p: Vector3) { this.sample('rage', p, 1.2, 20, 1.3); this.sample('rage', p, 0.7, 20, 1.62); }

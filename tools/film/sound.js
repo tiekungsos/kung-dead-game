@@ -1,6 +1,7 @@
 // Plays the noted sounds of every shot again through the game's own sound engine, off line, on the trailer's clock. Sends the result to art/film/shots/mix.
-import CUT from './cut.json'; import { Sound } from '../../src/audio.ts';
-export async function render() {
+import FULL from './cut.json'; import { Sound } from '../../src/audio.ts';
+/** `CUT` may be another list of shots, for a short clip. */
+export async function render(CUT = FULL) {
   const at = 'http://127.0.0.1:5199/', B = CUT.beat, total = CUT.cut.reduce((a, c) => a + c[1], 0) * B + 1, sr = 48000, c = new OfflineAudioContext(2, Math.ceil(total * sr), sr), was = window.AudioContext;
   c.createMediaElementSource = () => c.createGain(); /* the score is laid in afterwards */ window.AudioContext = function () { return c; }; const s = new Sound(); s.unlock(); window.AudioContext = was; await new Promise((r) => setTimeout(r, 6000));
   const events = []; let t = 0; for (const [name, beats, from = 0] of CUT.cut) { const l = await (await fetch(at + name + '/sound')).json(); for (const [when, what, a] of l) if (when >= from && when < from + beats * B - 0.01) events.push([t + when - from, what, a]); t += beats * B; }

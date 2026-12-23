@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { L } from './lang';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { loadGlb } from './load';
+import { Spring } from './viewmodel';
 import type { GunId } from './guns';
 
 import { FLESH_COMMON, FLESH_LIGHT, FLESH_NORMAL, FLESH_ROUGH } from './skin';
@@ -32,6 +33,7 @@ export class Hero {
   root = new THREE.Group(); private cache = new Map<HeroId, THREE.Object3D>(); private body: THREE.Object3D | null = null; private mixer!: THREE.AnimationMixer; private idle!: THREE.AnimationAction; private steps!: Record<Step, THREE.AnimationAction>; private info!: Record<string, { speed: number; seconds: number }>;
   /** where the hips rest in the borrowed clips and in this body */ private lent = new THREE.Vector3(); private own = new THREE.Vector3(); private grip = new Map<string, THREE.Quaternion>(); private closed = { Left: 0.4, Right: 0.4 };
   private stills = new Map<Still, THREE.AnimationAction>(); private last = new Map<string, THREE.Quaternion>();
+  /** the trunk comes after the feet: lean fore and aft, sideways, and a give in the knees */ private swayF = new Spring(85, 11); private swayS = new Spring(85, 11); private give = new Spring(150, 13); private was = new THREE.Vector3(); private wasYaw = 0; private wasAir = 0;
   private fast = 0; private blend = 0; private df = 1; private ds = 0; private beat = 0; private bones = new Map<string, THREE.Object3D>(); private want: HeroId = 'rescue'; private clean = new Map<string, THREE.Quaternion>(); private seat: THREE.Vector3 | null = null; private palm = new Map<string, THREE.Matrix4>(); private long = 1; private high = 0; private turnIn = 0;
   constructor(scene: THREE.Scene, private shadows: boolean, private poses = false) { scene.add(this.root); }
 
@@ -60,6 +62,8 @@ export class Hero {
   pose(dt: number, p: THREE.Vector3, yaw: number, pitch: number, vel: THREE.Vector3, speed: number, low = 0, air = 0, st: Stance = {}) {
     if (!this.body || !this.idle) return; const k = (v: number) => Math.min(1, dt * v), sprint = st.sprint ?? 0, id = st.gun ?? 'rifle';
     this.blend += (clamp(speed / 1.1) - this.blend) * k(9); const fwd = -(vel.x * Math.sin(yaw) + vel.z * Math.cos(yaw)), side = vel.x * Math.cos(yaw) - vel.z * Math.sin(yaw); if (speed > 0.3) { this.df += (fwd / speed - this.df) * k(9); this.ds += (side / speed - this.ds) * k(9); }
+    const inv = 1 / Math.max(dt, 0.004), af = clamp(-((vel.x - this.was.x) * Math.sin(yaw) + (vel.z - this.was.z) * Math.cos(yaw)) * inv * 0.012, -0.2, 0.2), as = clamp(((vel.x - this.was.x) * Math.cos(yaw) - (vel.z - this.was.z) * Math.sin(yaw)) * inv * 0.012, -0.2, 0.2), wy = Math.atan2(Math.sin(yaw - this.wasYaw), Math.cos(yaw - this.wasYaw)) * inv; this.was.copy(vel); this.wasYaw = yaw; if (this.wasAir > 0.55 && air < this.wasAir - 0.02 && this.give.v > -0.4) this.give.v -= 1.5; this.wasAir = air;
+    const lf = this.swayF.step(dt, af), ls = this.swayS.step(dt, as - clamp(wy * speed * 0.011, -0.13, 0.13)), sink = clamp(-this.give.step(dt), 0, 0.16);
     this.fast += (clamp((speed - 3.2) / 1.3) - this.fast) * k(6); this.long += ((id === 'pistol' ? 0 : BUTT[id] < 0 ? 0.35 : 1) - this.long) * k(8); this.turnIn += ((st.twist ?? 0) - this.turnIn) * k(22); const up = (this.high = st.up ?? 1) * (1 - sprint);
     // --- steps: the share of every direction, one shared beat, and a longer stride before a hurried one
     const F = Math.max(0, this.df), W: Record<Step, number> = { h_fw: F * (1 - this.fast), h_run: F * this.fast, h_bw: Math.max(0, -this.df), h_sl: Math.max(0, -this.ds), h_sr: Math.max(0, this.ds) }, sum = MOVES.reduce((n, m) => n + W[m], 0) || 1; let pace = 0, secs = 0; for (const m of MOVES) { W[m] /= sum; pace += W[m] * this.info[m].speed; secs += W[m] * this.info[m].seconds; }
@@ -67,10 +71,10 @@ export class Hero {
     if (this.stills.size > 1) for (const [n, act] of this.stills) if (n !== 'h_idle') act.setEffectiveWeight(0); this.fresh(dt);
     // --- a shooter's stance: hips and shoulders bladed so the supporting side leads, chest a little forward, eyes level
     const calm = 1 - (st.calm ?? 0) * 0.6, right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)), blade = calm * (0.12 + this.long * 0.1 + up * (0.1 + this.long * 0.22)) * (1 - this.blend * 0.6) * (1 - sprint * 0.8), chest = calm * (0.04 + this.long * (0.12 + up * 0.24)) * (1 - sprint * 0.55) - this.turnIn, ahead = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)); this.root.position.copy(p); this.root.rotation.y = yaw + Math.PI - blade; this.root.updateMatrixWorld(true);
-    const back = this.bone('Spine').getWorldPosition(b).sub(this.bone('Hips').getWorldPosition(a)), lean = (0.035 + up * 0.32) * calm + this.blend * 0.05 * Math.sign(this.df + 0.3) + sprint * 0.12 + low * 0.2 - Math.atan2(back.dot(ahead), back.y); // whatever the borrowed walk does with its back, ours leans as a shooter does
-    this.legs(p, yaw, low, air, stride, vel, speed, lean * 0.45); // the hips take part of the lean, so the waist does not fold
+    const back = this.bone('Spine').getWorldPosition(b).sub(this.bone('Hips').getWorldPosition(a)), lean = (0.035 + up * 0.32) * calm + this.blend * 0.05 * Math.sign(this.df + 0.3) + sprint * 0.12 + low * 0.2 + lf + sink * 0.9 - Math.atan2(back.dot(ahead), back.y); // whatever the borrowed walk does with its back, ours leans as a shooter does
+    this.legs(p, yaw, Math.min(1, low + sink * 2.4), air, stride, vel, speed, lean * 0.45, ls * 0.5); // the hips take part of the lean, so the waist does not fold
 
-    this.spin('Spine02', UP, (blade - chest) * 0.3); this.spin('Spine01', UP, (blade - chest) * 0.35); this.spin('Spine', UP, (blade - chest) * 0.35); this.spin('Spine02', right, -lean * 0.22); this.spin('Spine01', right, -lean * 0.2 + pitch * 0.2); this.spin('Spine', right, -lean * 0.13 + pitch * 0.32);
+    this.spin('Spine02', UP, (blade - chest) * 0.3); this.spin('Spine01', UP, (blade - chest) * 0.35); this.spin('Spine', UP, (blade - chest) * 0.35); this.spin('Spine02', right, -lean * 0.22); this.spin('Spine01', right, -lean * 0.2 + pitch * 0.2); this.spin('Spine', right, -lean * 0.13 + pitch * 0.32); if (Math.abs(ls) > 0.002) { this.spin('Spine01', ahead, ls * 0.45); this.spin('neck', ahead, -ls * 0.6); }
     const aim = st.aim ?? 0, cheek = up * (0.75 + aim * 0.25) * this.long, face = lean * 0.45; /* the chin comes forward and the eyes stay on the sights */
     if (up > 0.02) { this.spin('LeftShoulder', ahead, up * 0.13); this.spin('RightShoulder', ahead, -up * 0.13); } this.spin('neck', UP, chest * 0.45); this.spin('Head', UP, chest * 0.5); this.spin('neck', right, (0.02 + sprint * 0.06 + low * 0.1) - up * 0.04 + face * 0.4 + pitch * 0.18); this.spin('Head', right, (0.02 + sprint * 0.06 + low * 0.1) + up * 0.05 + face * 0.6 + pitch * 0.25 - cheek * 0.05); if (cheek > 0.02) this.spin('Head', new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)), cheek * 0.2);
   }
@@ -96,9 +100,9 @@ export class Hero {
   /** The mixer skips bones whose clip value did not change, so undo last frame's aiming first or it piles up. */
   private fresh(dt: number) { for (const [n, v] of this.clean) this.bone(n).quaternion.copy(v); if (this.seat) this.bone('Hips').position.copy(this.seat); this.mixer.update(dt); (this.seat ??= new THREE.Vector3()).copy(this.bone('Hips').position); this.bone('Hips').position.sub(this.lent).multiplyScalar(this.own.length() / this.lent.length()).add(this.own); for (const n of TURNED) { const v = this.clean.get(n); if (v) v.copy(this.bone(n).quaternion); else this.clean.set(n, this.bone(n).quaternion.clone()); } }
   /** Feet where the step put them, stretched to the real speed; when standing, shoulder width with the supporting foot ahead; hips sink and the knees take it. */
-  private legs(p: THREE.Vector3, yaw: number, low: number, air: number, stride: number, vel: THREE.Vector3, speed: number, tilt: number) {
+  private legs(p: THREE.Vector3, yaw: number, low: number, air: number, stride: number, vel: THREE.Vector3, speed: number, tilt: number, roll = 0) {
     const ahead = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)), right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)), hips = this.bone('Hips'), m = this.blend, still = (1 - m) * (1 - low) * (1 - air), way = speed > 0.3 ? new THREE.Vector3(vel.x, 0, vel.z).normalize() : ahead, L = this.long; const at = (['Left', 'Right'] as const).map((s) => { const f = this.bone(s + 'Foot'); return { p: f.getWorldPosition(new THREE.Vector3()), q: f.getWorldQuaternion(new THREE.Quaternion()) }; });
-    hips.getWorldPosition(a); a.y += SUNK + 0.03 * still * (1 - this.high * 0.45); a.y -= 0.38 * low + Math.max(0, stride - 1) * 0.07 * m + 0.012 * m; a.addScaledVector(ahead, -0.015 * still); hips.parent!.worldToLocal(a); hips.position.copy(a); hips.updateWorldMatrix(false, true); this.spin('Hips', right, -tilt);
+    hips.getWorldPosition(a); a.y += SUNK + 0.03 * still * (1 - this.high * 0.45); a.y -= 0.38 * low + Math.max(0, stride - 1) * 0.07 * m + 0.012 * m; a.addScaledVector(ahead, -0.015 * still); hips.parent!.worldToLocal(a); hips.position.copy(a); hips.updateWorldMatrix(false, true); this.spin('Hips', right, -tilt); if (roll) this.spin('Hips', ahead, roll);
     (['Left', 'Right'] as const).forEach((s, i) => {
       const f = at[i].p, sg = i ? 1 : -1, along = (f.x - p.x) * way.x + (f.z - p.z) * way.z; f.addScaledVector(way, (along * (stride - 1) + Math.max(0, this.df) * 0.15) * m); // the borrowed runner leans far over his feet; ours stands over them
       f.addScaledVector(ahead, (i ? -0.13 : 0.15) * (0.3 + L * 0.2 + this.high * 0.5) * still + (i ? -0.2 : 0.2) * low + (i ? -0.16 : 0.12) * air).addScaledVector(right, sg * (0.035 * still + 0.05 * low)); f.y = Math.max(f.y + SUNK, p.y + SOLE) + (i ? 0.34 : 0.2) * air; // a sole never goes through the floor

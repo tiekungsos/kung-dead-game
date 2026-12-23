@@ -1,6 +1,9 @@
-// Debug helper: film strip of consecutive moments. strip(moments, step) runs step(i) then draws the frame.
-export default function (n, step, cols = 3, crop = null) {
-  document.querySelector('#strip')?.remove(); const k = window.kd, cv = document.querySelector('canvas'), c = Object.assign(document.createElement('canvas'), { id: 'strip', width: 1536, height: Math.ceil(n / cols) * (1536 / cols) * 0.75 }), x = c.getContext('2d'), w = 1536 / cols;
-  for (let i = 0; i < n; i++) { step(i, k); k.render(); const q = crop ?? [0, 0, 1, 1]; x.drawImage(cv, q[0] * cv.width, q[1] * cv.height, q[2] * cv.width, q[3] * cv.height, (i % cols) * w, Math.floor(i / cols) * w * 0.75, w, w * 0.75); }
-  c.style.cssText = 'position:fixed;inset:0;z-index:99;width:100%;background:#000'; document.body.append(c);
+// Debug: a film strip of a few seconds, to see how things move. `await (await import('/strip.js')).strip({ setup, eye, act, n, every })`
+let own = false; const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+export async function strip({ setup, eye, act, n = 12, every = 6, cols = 4, light = 1, body = false }) {
+  if (!own) { own = true; window.requestAnimationFrame = () => 0; } const k = window.kd; await setup?.(k); const L = k.lens, was = Object.getPrototypeOf(L).update, C = k.renderer.domElement; let E = eye ? eye(0, k) : null;
+  L.update = function (...a) { if (E) { const c = k.camera; c.position.set(...E.at); c.up.set(0, 1, 0); c.lookAt(...E.to); c.fov = E.fov ?? 45; c.updateProjectionMatrix(); c.updateMatrixWorld(true); const t = E.torch ?? E.at; k.torch.position.set(...t); k.torch.target.position.set(...E.to); k.torch.target.updateMatrixWorld(); if (E.power) k.torch.intensity = E.power; if (!body) { k.hero.root.visible = false; k.guns.forEach((q) => (q.model.visible = false)); } } return was.apply(this, a); };
+  const w = Math.floor(1920 / cols), h = Math.round(w * 9 / 16), S = document.createElement('canvas'); S.width = 1920; S.height = h * Math.ceil(n / cols); const g = S.getContext('2d'), ex = k.renderer.toneMappingExposure; let j = 0;
+  try { for (let i = 0; j < n; i++) { act?.(i, i / 60, k); if (eye) E = eye(i / 60, k); k.darkT = 99; k.tick(1 / 60); if (i % every === 0) { k.renderer.toneMappingExposure = ex * light; k.render(); k.render(); const s = Math.min(C.width / 16, C.height / 9); g.drawImage(C, (C.width - s * 16) / 2, (C.height - s * 9) / 2, s * 16, s * 9, (j % cols) * w, Math.floor(j / cols) * h, w, h); g.fillStyle = '#fff'; g.font = '16px sans-serif'; g.fillText((i / 60).toFixed(2), (j % cols) * w + 6, Math.floor(j / cols) * h + 18); j++; } } } finally { k.renderer.toneMappingExposure = ex; delete L.update; }
+  document.querySelector('#sheet')?.remove(); S.id = 'sheet'; S.style.cssText = 'position:fixed;left:0;top:0;width:100vw;z-index:99999'; document.body.append(S); await wait(30); return j;
 }

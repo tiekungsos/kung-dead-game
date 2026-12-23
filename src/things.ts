@@ -8,8 +8,17 @@ export type Thing = 'tuktuk' | 'taxi' | 'bike' | 'songthaew' | 'bus' | 'pickup' 
 export const ALL: Thing[] = ['tuktuk', 'taxi', 'bike', 'songthaew', 'bus', 'pickup', 'cart', 'shrine'];
 /** The paint that may be exchanged: main colour, second colour (as in the pictures), linear RGB directions. */
 const PAINT: Partial<Record<Thing, [number, number]>> = { taxi: [0x0c5a34, 0xf2b91c], tuktuk: [0x1c4f9c, 0xf2b91c], bike: [0xa01c26, 0xa01c26], songthaew: [0x8a1c24, 0x8a1c24], cart: [0x9a3038, 0x243a70] };
+/** stiffness, damping, and how much a blow tips it */
+const SPRING: Record<Thing, [number, number, number]> = { tuktuk: [75, 4.2, 0.2], taxi: [70, 4.4, 0.13], bike: [130, 6.5, 0.34], songthaew: [60, 4, 0.12], bus: [38, 3.4, 0.05], pickup: [64, 4.2, 0.12], cart: [120, 6, 0.24], shrine: [260, 11, 0.05] };
 export interface Look { a?: number; b?: number; /** burnt out */ ash?: boolean }
-interface Copy { m: THREE.Matrix4; x: number; z: number; look: Look }
+interface Copy { m: THREE.Matrix4; x: number; z: number; look: Look; /** tilted on its springs */ rock?: Rock; now?: THREE.Matrix4; /** where it is drawn */ on?: THREE.InstancedMesh | null; i?: number }
+/** Something heavy that gives a little when it is struck and rocks back: tilt about x and z, and their speeds. */
+export interface Rock { x: number; z: number; vx: number; vz: number; k: number; c: number }
+const rq = new THREE.Quaternion(), rv = new THREE.Vector3(), rw = new THREE.Vector3(), rs = new THREE.Vector3(), rt = new THREE.Matrix4(), re = new THREE.Euler();
+/** One step of the rocking; false once it has died away. */
+export function rocking(r: Rock, dt: number) { const n = Math.max(1, Math.ceil(dt / 0.008)), h = dt / n; for (let i = 0; i < n; i++) { r.vx += (-r.k * r.x - r.c * r.vx) * h; r.x += r.vx * h; r.vz += (-r.k * r.z - r.c * r.vz) * h; r.z += r.vz * h; } return Math.abs(r.x) + Math.abs(r.z) > 0.0004 || Math.abs(r.vx) + Math.abs(r.vz) > 0.004; }
+/** The resting place, tilted about its foot. */
+export function tilted(rest: THREE.Matrix4, r: Rock, out: THREE.Matrix4) { rest.decompose(rv, rq, rs); rt.makeRotationFromEuler(re.set(r.x, 0, r.z)); return out.compose(rw.set(0, 0, 0), rq, rs).premultiply(rt).setPosition(rv); }
 
 export class Things {
   private copies = new Map<Thing, Copy[]>(); private near = new Map<Thing, THREE.InstancedMesh>(); private low = new Map<Thing, THREE.InstancedMesh>(); private shape = new Map<Thing, { near: THREE.BufferGeometry; low: THREE.BufferGeometry; mat: THREE.MeshStandardMaterial; r: number }>(); private at = new THREE.Vector3(1e9, 0, 0); private dir = new THREE.Vector3(); private d = new THREE.Vector3(); private wetness = { value: 0.8 };
@@ -30,11 +39,18 @@ export class Things {
     for (const [n, c] of this.copies) { const s = this.shape.get(n)!, make = (g: THREE.BufferGeometry) => { const o = new THREE.InstancedMesh(g, s.mat, c.length); for (const k of ['pa', 'pb']) g.setAttribute(k, new THREE.InstancedBufferAttribute(new Float32Array(c.length * 4), 4)); o.frustumCulled = false; o.receiveShadow = shadows; o.name = n; scene.add(o); return o; }; const a = make(s.near); a.castShadow = shadows; shade(a); this.near.set(n, a); this.low.set(n, make(s.low)); }
   }
   private c = new THREE.Color();
-  private put(o: THREE.InstancedMesh, i: number, q: Copy) { o.setMatrixAt(i, q.m); const a = o.geometry.attributes.pa as THREE.InstancedBufferAttribute, b = o.geometry.attributes.pb as THREE.InstancedBufferAttribute, L = q.look; if (L.a !== undefined) { this.c.set(L.a); a.setXYZW(i, this.c.r, this.c.g, this.c.b, 1); } else a.setXYZW(i, 0, 0, 0, 0); if (L.ash) b.setXYZW(i, 0, 0, 0, 2); else if (L.b !== undefined) { this.c.set(L.b); b.setXYZW(i, this.c.r, this.c.g, this.c.b, 1); } else b.setXYZW(i, 0, 0, 0, 0); }
+  private put(o: THREE.InstancedMesh, i: number, q: Copy) { q.on = o; q.i = i; o.setMatrixAt(i, q.rock && q.now ? q.now : q.m); const a = o.geometry.attributes.pa as THREE.InstancedBufferAttribute, b = o.geometry.attributes.pb as THREE.InstancedBufferAttribute, L = q.look; if (L.a !== undefined) { this.c.set(L.a); a.setXYZW(i, this.c.r, this.c.g, this.c.b, 1); } else a.setXYZW(i, 0, 0, 0, 0); if (L.ash) b.setXYZW(i, 0, 0, 0, 2); else if (L.b !== undefined) { this.c.set(L.b); b.setXYZW(i, this.c.r, this.c.g, this.c.b, 1); } else b.setXYZW(i, 0, 0, 0, 0); }
+  private moving: Copy[] = [];
+  /** Strike whatever stands at a point: it leans away and swings back on its springs. */
+  nudge(x: number, z: number, dx: number, dz: number, power: number, reach = 0.4) {
+    for (const [n, c] of this.copies) { const r = this.shape.get(n)!.r, [k, g, soft] = SPRING[n]; for (const q of c) { const ex = q.x - x, ez = q.z - z; if (ex * ex + ez * ez > (r * 0.8 + reach) ** 2) continue; const R = (q.rock ??= { x: 0, z: 0, vx: 0, vz: 0, k, c: g }), v = power * soft; R.vx = Math.max(-1.5, Math.min(1.5, R.vx + dz * v)); R.vz = Math.max(-1.5, Math.min(1.5, R.vz - dx * v)); if (!this.moving.includes(q)) this.moving.push(q); } }
+  }
+  /** Those that are still swinging. */
+  sway(dt: number) { for (let i = this.moving.length - 1; i >= 0; i--) { const q = this.moving[i], on = rocking(q.rock!, dt); if (!on) { q.rock = undefined; this.moving.splice(i, 1); } if (!q.on || q.i === undefined || q.i >= q.on.count) continue; q.on.setMatrixAt(q.i, on ? tilted(q.m, q.rock!, (q.now ??= new THREE.Matrix4())) : q.m); q.on.instanceMatrix.needsUpdate = true; } }
   /** Only what is near and ahead; the closest first, because those throw shadows. */
   update(cam: THREE.Camera, far: number, fine: number, wet: number) {
     this.wetness.value = wet; const d = cam.getWorldDirection(this.d); if (d.dot(this.dir) > 0.996 && cam.position.distanceToSquared(this.at) < 1) return; this.dir.copy(d); this.at.copy(cam.position);
-    for (const [n, c] of this.copies) {
+    for (const [n, c] of this.copies) { for (const q of c) q.on = null;
       const a = this.near.get(n)!, b = this.low.get(n)!, r = this.shape.get(n)!.r, close: [number, Copy][] = [], reach = n === 'bike' || n === 'cart' || n === 'shrine' ? far * 0.7 : far; let j = 0; for (const q of c) { const dx = q.x - this.at.x, dz = q.z - this.at.z, e = Math.hypot(dx, dz); if (e - r > reach || (e > r + 1 && dx * d.x + dz * d.z < -r)) continue; if (e - r > fine) this.put(b, j++, q); else close.push([e - r, q]); }
       close.sort((x, y) => x[0] - y[0]); let s = 0; close.forEach(([e, q], i) => { this.put(a, i, q); if (e < 13) s = i + 1; }); a.userData.close = s; for (const [o, k] of [[a, close.length], [b, j]] as const) { o.count = k; o.visible = k > 0; if (k) for (const v of [o.instanceMatrix, o.geometry.attributes.pa, o.geometry.attributes.pb]) (v as THREE.BufferAttribute).needsUpdate = true; }
     }
