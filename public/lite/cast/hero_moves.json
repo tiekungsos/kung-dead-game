@@ -3,25 +3,82 @@
   "speed": 0,
   "seconds": 6.0
  },
- "h_fw": {
-  "speed": 1.678,
-  "seconds": 0.792
+ "h_walk": {
+  "speed": 1.172,
+  "seconds": 1.133
  },
- "h_bw": {
-  "speed": 1.174,
-  "seconds": 0.875
- },
- "h_sl": {
-  "speed": 1.101,
-  "seconds": 0.667
- },
- "h_sr": {
-  "speed": 1.1,
-  "seconds": 0.625
+ "h_jog": {
+  "speed": 2.614,
+  "seconds": 0.8
  },
  "h_run": {
-  "speed": 2.178,
-  "seconds": 0.708
+  "speed": 4.079,
+  "seconds": 0.667
+ },
+ "h_ready": {
+  "speed": 0.818,
+  "seconds": 1.133
+ },
+ "h_back": {
+  "speed": 0.679,
+  "seconds": 1.067
+ },
+ "h_backrun": {
+  "speed": 0.933,
+  "seconds": 0.667
+ },
+ "h_left": {
+  "speed": 1.09,
+  "seconds": 0.667
+ },
+ "h_right": {
+  "speed": 1.09,
+  "seconds": 0.667
+ },
+ "h_low": {
+  "speed": 0,
+  "seconds": 2.933
+ },
+ "h_creep": {
+  "speed": 0.702,
+  "seconds": 2.0
+ },
+ "h_jump": {
+  "speed": 0,
+  "off": 0.4,
+  "on": 0.983,
+  "seconds": 1.733
+ },
+ "h_leap": {
+  "speed": 0,
+  "off": 0.4,
+  "on": 0.833,
+  "seconds": 1.6
+ },
+ "h_cut": {
+  "speed": 0,
+  "hit": 0.4,
+  "seconds": 1.033
+ },
+ "h_chop": {
+  "speed": 0,
+  "hit": 0.417,
+  "seconds": 1.3
+ },
+ "h_backcut": {
+  "speed": 0,
+  "hit": 0.483,
+  "seconds": 1.1
+ },
+ "h_throw": {
+  "speed": 0,
+  "hit": 0.533,
+  "seconds": 1.233
+ },
+ "h_die": {
+  "speed": 0,
+  "hit": 0.0,
+  "seconds": 2.367
  },
  "m_back": {
   "speed": 0,
@@ -41,7 +98,7 @@
  },
  "m_wave": {
   "speed": 0,
-  "seconds": 3.458
+  "seconds": 3.267
  },
  "m_proud": {
   "speed": 0,
@@ -49,6 +106,6 @@
  },
  "m_angry": {
   "speed": 0,
-  "seconds": 5.0
+  "seconds": 4.933
  }
 }

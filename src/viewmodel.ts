@@ -49,6 +49,8 @@ export class ViewModel {
     this.rel = { t: 0, len, dry, shells, done: new Set() }; this.on('cloth'); return len;
   }
   stop() { this.rel = null; }
+  /** How the weapon is being turned about while it is loaded: three shifts, then three turns. */
+  get work() { return this.rel ? this.o : null; }
   draw(from: Gun) { this.old = from; this.drawT = 0; this.rel = null; this.on('cloth'); }
   /** An engine running in the hands. */
   rumble(k: number) { this.strain = Math.max(this.strain, k); }
