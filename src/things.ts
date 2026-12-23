@@ -11,7 +11,7 @@ const PAINT: Partial<Record<Thing, [number, number]>> = { taxi: [0x0c5a34, 0xf2b
 /** stiffness, damping, and how much a blow tips it */
 const SPRING: Record<Thing, [number, number, number]> = { tuktuk: [75, 4.2, 0.2], taxi: [70, 4.4, 0.13], bike: [130, 6.5, 0.34], songthaew: [60, 4, 0.12], bus: [38, 3.4, 0.05], pickup: [64, 4.2, 0.12], cart: [120, 6, 0.24], shrine: [260, 11, 0.05] };
 export interface Look { a?: number; b?: number; /** burnt out */ ash?: boolean }
-interface Copy { m: THREE.Matrix4; x: number; z: number; look: Look; /** tilted on its springs */ rock?: Rock; now?: THREE.Matrix4; /** where it is drawn */ on?: THREE.InstancedMesh | null; i?: number }
+interface Copy { gone?: boolean; /** what it was before it burnt */ was?: Look; m: THREE.Matrix4; x: number; z: number; look: Look; /** tilted on its springs */ rock?: Rock; now?: THREE.Matrix4; /** where it is drawn */ on?: THREE.InstancedMesh | null; i?: number }
 /** Something heavy that gives a little when it is struck and rocks back: tilt about x and z, and their speeds. */
 export interface Rock { x: number; z: number; vx: number; vz: number; k: number; c: number }
 const rq = new THREE.Quaternion(), rv = new THREE.Vector3(), rw = new THREE.Vector3(), rs = new THREE.Vector3(), rt = new THREE.Matrix4(), re = new THREE.Euler();
@@ -40,6 +40,13 @@ export class Things {
   }
   private c = new THREE.Color();
   private put(o: THREE.InstancedMesh, i: number, q: Copy) { q.on = o; q.i = i; o.setMatrixAt(i, q.rock && q.now ? q.now : q.m); const a = o.geometry.attributes.pa as THREE.InstancedBufferAttribute, b = o.geometry.attributes.pb as THREE.InstancedBufferAttribute, L = q.look; if (L.a !== undefined) { this.c.set(L.a); a.setXYZW(i, this.c.r, this.c.g, this.c.b, 1); } else a.setXYZW(i, 0, 0, 0, 0); if (L.ash) b.setXYZW(i, 0, 0, 0, 2); else if (L.b !== undefined) { this.c.set(L.b); b.setXYZW(i, this.c.r, this.c.g, this.c.b, 1); } else b.setXYZW(i, 0, 0, 0, 0); }
+  private struck: Copy[] = [];
+  private seek(x: number, y: number, z: number, d0: number, only: RegExp): [Thing, Copy] | null { let best: [Thing, Copy] | null = null; for (const [n, l] of this.copies) { if (!only.test(n)) continue; for (const q of l) { const d = Math.hypot(q.x - x, q.z - z); if (q.gone || d >= d0 || Math.abs(q.m.elements[13] - y) > 3) continue; d0 = d; best = [n, q]; } } return best; }
+  /** A small thing goes altogether. */
+  knock(x: number, y: number, z: number, r: number): string | null { const f = this.seek(x, y, z, Math.max(0.6, r * 0.6), /^(bike|cart|shrine|bench|bin)/); if (!f) return null; f[1].gone = true; this.struck.push(f[1]); this.at.set(1e9, 0, 0); return f[0]; }
+  /** The vehicle that stands here, what it takes, and how to burn it out. */
+  car(x: number, z: number, y: number) { const f = this.seek(x, y, z, 1.3, /^(taxi|pickup|songthaew|bus|tuktuk)$/); if (!f) return null; const [n, q] = f, r = this.shape.get(n)!.r; return { x: q.x, z: q.z, r, hp: q.look.ash ? 1e9 : n === 'bus' ? 2600 : n === 'tuktuk' ? 620 : 1150, burn: () => { q.was = q.look; q.look = { ash: true }; this.struck.push(q); this.at.set(1e9, 0, 0); } }; }
+  mend() { for (const q of this.struck) { q.gone = false; if (q.was) { q.look = q.was; q.was = undefined; } } this.struck.length = 0; this.at.set(1e9, 0, 0); }
   private moving: Copy[] = [];
   /** Strike whatever stands at a point: it leans away and swings back on its springs. */
   nudge(x: number, z: number, dx: number, dz: number, power: number, reach = 0.4) {
@@ -51,7 +58,7 @@ export class Things {
   update(cam: THREE.Camera, far: number, fine: number, wet: number) {
     this.wetness.value = wet; const d = cam.getWorldDirection(this.d); if (d.dot(this.dir) > 0.996 && cam.position.distanceToSquared(this.at) < 1) return; this.dir.copy(d); this.at.copy(cam.position);
     for (const [n, c] of this.copies) { for (const q of c) q.on = null;
-      const a = this.near.get(n)!, b = this.low.get(n)!, r = this.shape.get(n)!.r, close: [number, Copy][] = [], reach = n === 'bike' || n === 'cart' || n === 'shrine' ? far * 0.7 : far; let j = 0; for (const q of c) { const dx = q.x - this.at.x, dz = q.z - this.at.z, e = Math.hypot(dx, dz); if (e - r > reach || (e > r + 1 && dx * d.x + dz * d.z < -r)) continue; if (e - r > fine) this.put(b, j++, q); else close.push([e - r, q]); }
+      const a = this.near.get(n)!, b = this.low.get(n)!, r = this.shape.get(n)!.r, close: [number, Copy][] = [], reach = n === 'bike' || n === 'cart' || n === 'shrine' ? far * 0.7 : far; let j = 0; for (const q of c) { const dx = q.x - this.at.x, dz = q.z - this.at.z, e = Math.hypot(dx, dz); if (q.gone || e - r > reach || (e > r + 1 && dx * d.x + dz * d.z < -r)) continue; if (e - r > fine) this.put(b, j++, q); else close.push([e - r, q]); }
       close.sort((x, y) => x[0] - y[0]); let s = 0; close.forEach(([e, q], i) => { this.put(a, i, q); if (e < 13) s = i + 1; }); a.userData.close = s; for (const [o, k] of [[a, close.length], [b, j]] as const) { o.count = k; o.visible = k > 0; if (k) for (const v of [o.instanceMatrix, o.geometry.attributes.pa, o.geometry.attributes.pb]) (v as THREE.BufferAttribute).needsUpdate = true; }
     }
   }

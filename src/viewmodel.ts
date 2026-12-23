@@ -74,17 +74,17 @@ export class ViewModel {
     const f = FEEL[gun.id], h = 1 / Math.sqrt(f.heft), a = ease(clamp(i.aim)), free = 1 - a, w = Math.max(dt, 1e-4);
     // --- springs
     const lx = this.lagX.step(dt, clamp((i.dyaw / w) * 0.017 * Math.sqrt(f.heft), -0.11, 0.11)), ly = this.lagY.step(dt, clamp((i.dpitch / w) * 0.015 * Math.sqrt(f.heft), -0.09, 0.09)), lean = this.lean.step(dt, i.strafe), dip = this.dip.step(dt, i.air ? 0.02 : 0);
-    const back = this.back.step(dt), rise = this.rise.step(dt), climb = this.climb.step(dt), roll = this.roll.step(dt), side = this.side.step(dt); this.cam.pitch = this.kick.step(dt) * 0.06 + dip * 0.35; this.cam.roll = this.kickRoll.step(dt) * 0.05 - lean * 0.012 + i.slide * 0.05;
+    const back = this.back.step(dt), rise = this.rise.step(dt), climb = this.climb.step(dt), roll = this.roll.step(dt), side = this.side.step(dt); this.cam.pitch = this.kick.step(dt) * 0.1 + dip * 0.35; this.cam.roll = this.kickRoll.step(dt) * 0.11 - lean * 0.012 + i.slide * 0.05;
     this.lag.x = lx; this.lag.y = ly; this.sway.x = rise * 0.06 + climb * 0.12 + Math.sin(i.time * 57) * 0.012 * this.strain; this.sway.y = side * 0.05 + (Math.sin(i.time * 43) * 0.012 + this.pull * 0.02) * this.strain; this.sway.z = roll * 0.04;
     // --- breathing: muscles, not a ship deck
     const t = i.time, br = 0.0024 * (1 - a * 0.72) * (1 + (1 - Math.min(1, i.stamina / 60)) * 1.6), bx = (Math.sin(t * 0.83) + 0.45 * Math.sin(t * 2.17 + 1)) * br, by = (Math.sin(t * 1.31 + 0.6) + 0.4 * Math.sin(t * 3.1)) * br;
     // --- steps: figure of eight, with a heel jolt; running swings the whole weapon
     const go = clamp(i.speed / 3.7), st = i.sprint * (1 - i.slide), walk = go * (1 - st) * (1 - a * 0.86), s1 = Math.sin(i.bob), s2 = Math.sin(i.bob * 2), jolt = Math.max(0, Math.sin(i.bob * 2 + 0.9)) ** 6;
     let px = bx + s1 * (0.0075 * walk + 0.021 * st), py = by - Math.abs(s1) * (0.008 * walk + 0.017 * st) - jolt * 0.0025 * walk, pz = s2 * 0.0025 * walk + s1 * 0.012 * st;
-    let rx = by * 2.2 + s2 * (0.006 * walk + 0.03 * st) + rise * 0.095 + climb * 0.2 - ly * 0.9 + dip * 0.8, ry = -bx * 2 + s1 * (0.008 * walk + 0.05 * st) + side * 0.08 + lx * 0.95, rz = s1 * (0.013 * walk + 0.045 * st) + roll * 0.05 - lean * 0.05 * (1 - a * 0.6) + lx * 0.7;
-    px += lx * 0.18 * (1 - a * 0.75) - lean * 0.006 * free + side * 0.006; py += ly * -0.12 * (1 - a * 0.75) + dip * 0.35 * (1 - a * 0.5) + rise * 0.003;
+    let rx = by * 2.2 + s2 * (0.006 * walk + 0.03 * st) + rise * 0.24 + climb * 0.42 - ly * 0.9 + dip * 0.8, ry = -bx * 2 + s1 * (0.008 * walk + 0.05 * st) + side * 0.2 + lx * 0.95, rz = s1 * (0.013 * walk + 0.045 * st) + roll * 0.12 - lean * 0.05 * (1 - a * 0.6) + lx * 0.7;
+    px += lx * 0.18 * (1 - a * 0.75) - lean * 0.006 * free + side * 0.02; py += ly * -0.12 * (1 - a * 0.75) + dip * 0.35 * (1 - a * 0.5) + rise * 0.011;
     // --- holding down automatic fire: the whole weapon shudders and wanders off the line
-    this.strain = Math.max(0, this.strain - dt * 2.1); { const q = this.strain * (1 - a * 0.52) * f.heft ** 0.3; px += (Math.sin(t * 71) + Math.sin(t * 47.3 + 2)) * 0.0021 * q + this.pull * 0.004 * q; py += (Math.sin(t * 63 + 1) + Math.sin(t * 38.1)) * 0.0019 * q; rx += Math.sin(t * 57) * 0.007 * q + 0.012 * q; ry += (Math.sin(t * 43 + 3) * 0.009 + this.pull * 0.018) * q; rz += Math.sin(t * 52 + 1) * 0.016 * q; }
+    this.strain = Math.max(0, this.strain - dt * 2.1); { const q = this.strain * (1 - a * 0.52) * f.heft ** 0.3; px += (Math.sin(t * 71) + Math.sin(t * 47.3 + 2)) * 0.0042 * q + this.pull * 0.004 * q; py += (Math.sin(t * 63 + 1) + Math.sin(t * 38.1)) * 0.0038 * q; rx += Math.sin(t * 57) * 0.012 * q + 0.02 * q; ry += (Math.sin(t * 43 + 3) * 0.015 + this.pull * 0.036) * q; rz += Math.sin(t * 52 + 1) * 0.016 * q; }
     // --- sprint: muzzle down and across the body; slide and crouch: canted
     px += -0.035 * st - 0.02 * i.slide; py += -0.045 * st - 0.012 * i.crouch * free; pz += 0.045 * st; rx += -0.3 * st; ry += 0.62 * st + 0.1 * i.slide; rz += 0.2 * st + (0.24 * i.slide + 0.05 * i.crouch) * free;
     // --- aiming travels in a shallow scoop
@@ -102,7 +102,7 @@ export class ViewModel {
     }
     if (gun.pump && !this.rel) { const p = i.cool > 0 ? Math.sin(clamp((1 - i.cool / gun.rate - 0.3) / 0.52) * Math.PI) : 0; gun.pump_!.position.z = p * 0.085; gun.left.position.copy(gun.home).setZ(gun.home.z + p * 0.085); if (gun.bolt) gun.bolt.position.z = p * 0.05; rx += p * 0.05; rz -= p * 0.09; py -= p * 0.008; }
     // --- compose: hip and sights are two anchors, everything else is an offset
-    const e = 1 - a * 0.9; hand.position.set((f.hip[0] + px) * free + px * a * 0.35, (f.hip[1] + py) * free + (py * 0.4 - gun.aim.y * scale) * a, f.hip[2] * free - gun.eye * a + pz + back * 0.034 * (1 - a * 0.35)); hand.rotation.set(f.hip[4] * free + rx * (e * 0.85 + 0.15) * (1 - a * 0.25), f.hip[3] * free + ry * e, rz * (1 - a * 0.65));
+    const e = 1 - a * 0.9; hand.position.set((f.hip[0] + px) * free + px * a * 0.35, (f.hip[1] + py) * free + (py * 0.4 - gun.aim.y * scale) * a, f.hip[2] * free - gun.eye * a + pz + back * 0.46 * (1 - a * 0.3)); hand.rotation.set(f.hip[4] * free + rx * (e * 0.85 + 0.15) * (1 - a * 0.25), f.hip[3] * free + ry * e, rz * (1 - a * 0.65));
   }
 
   /** Returns [x, y, z, pitch, yaw, roll, action] and moves the left hand and the magazine. */

@@ -16,7 +16,7 @@ export const FINISH: Record<string, [string, number, number, number, number, num
 export type Piece = 'wr_bus' | 'wr_pickup' | 'wr_van' | 'wr_burnt' | 'wr_sand' | 'wr_barrier' | 'wr_fence' | 'wr_tent' | 'wr_tower' | 'wr_crates' | 'wr_body' | 'wr_bodies' | 'wr_bags' | 'wr_rubble' | 'wr_float' | 'wr_drum' | 'st_vault' | 'st_wing' | 'st_column' | 'st_lift' | 'st_escalator' | 'st_guard' | 'st_doors' | 'st_clock' | 'st_bench' | 'st_lean' | 'st_roof' | 'st_cabinet' | 'st_gate' | 'st_booth' | 'st_machine' | 'st_hall' | 'st_hallmid' | 'st_kiosk' | 'bts_cab' | 'bts_mid' | 'bike_red' | 'bike_black' | 'bike_blue' | 'bike_white' | 'sg_shut' | 'sg_roll' | 'sg_fashion' | 'sg_cafe' | 'sg_silver' | 'sg_gold' | 'sg_food' | 'sg_cute' | 'su_block' | 'su_balc' | 'su_bill' | 'su_batten' | 'su_glass' | 'su_plain' | 'su_box' | 'su_yellow' | 'su_mural' | 'sa_shed' | 'sa_win' | 'sa_terrace' | 'bacc' | 'mbk' | 'temple' | 'taxi' | 'taxi_pink' | 'tuktuk' | 'tuktuk_red' | 'boat' | 'stall0' | 'stall1' | 'stall2' | 'cart';
 export const PIECES: Piece[] = ['wr_sand', 'wr_barrier', 'wr_fence', 'wr_tent', 'wr_tower', 'wr_crates', 'wr_body', 'wr_bodies', 'wr_bags', 'wr_rubble', 'wr_float', 'wr_drum', 'st_vault', 'st_wing', 'st_column', 'st_lift', 'st_escalator', 'st_guard', 'st_doors', 'st_clock', 'st_bench', 'st_lean', 'st_roof', 'st_cabinet', 'st_gate', 'st_booth', 'st_machine', 'st_hall', 'st_hallmid', 'st_kiosk', 'bts_cab', 'bts_mid', 'sg_shut', 'sg_roll', 'sg_fashion', 'sg_cafe', 'sg_silver', 'sg_gold', 'sg_food', 'sg_cute', 'su_block', 'su_balc', 'su_bill', 'su_batten', 'su_glass', 'su_plain', 'su_box', 'su_yellow', 'su_mural', 'sa_shed', 'sa_win', 'sa_terrace', 'bacc', 'mbk', 'temple', 'boat'];
 
-interface Copy { m: THREE.Matrix4; x: number; z: number; r: number; lit: number; rock?: Rock; now?: THREE.Matrix4; i?: number }
+interface Copy { /** broken and swept from the picture */ gone?: boolean; m: THREE.Matrix4; x: number; z: number; r: number; lit: number; rock?: Rock; now?: THREE.Matrix4; i?: number }
 /** What gives when it is struck: stiffness, damping, and how far a blow tips it. */
 const GIVES: Partial<Record<Piece, [number, number, number]>> = { wr_fence: [170, 6, 0.55], wr_drum: [150, 6.5, 0.2], wr_crates: [210, 11, 0.14], wr_tent: [40, 3, 0.05], wr_bags: [120, 12, 0.12], wr_barrier: [300, 14, 0.06], wr_float: [16, 1.6, 0.4] };
 
@@ -93,6 +93,10 @@ export class City {
   nudge(x: number, z: number, dx: number, dz: number, power: number, reach = 0.4) {
     this.things.nudge(x, z, dx, dz, power, reach); for (const n in GIVES) { const [k, g, soft] = GIVES[n as Piece]!; for (const q of this.copies.get(n as Piece) ?? []) { const ex = q.x - x, ez = q.z - z; if (ex * ex + ez * ez > ((q.r - 1) * 0.75 + reach) ** 2) continue; const R = (q.rock ??= { x: 0, z: 0, vx: 0, vz: 0, k, c: g }), v = power * soft; R.vx = Math.max(-2, Math.min(2, R.vx + dz * v)); R.vz = Math.max(-2, Math.min(2, R.vz - dx * v)); if (n !== 'wr_float' && !this.moving.some((m) => m[1] === q)) this.moving.push([n as Piece, q]); } }
   }
+  /** Take away the piece that stands here. Says what it was. */
+  knock(x: number, y: number, z: number, r: number): string | null { let best: Copy | null = null, name = '', d0 = Math.max(0.55, r * 0.6); for (const [n, l] of this.copies) { if (/^st_(vault|wing|roof|hall|hallmid|column|lift|escalator|doors)|^sg_|^bts_/.test(n)) continue; for (const q of l) { const d = Math.hypot(q.x - x, q.z - z); if (q.gone || d >= d0 || Math.abs(q.m.elements[13] - y) > 2.4) continue; d0 = d; best = q; name = n; } } if (best) { best.gone = true; this.lost.push(best); this.at.set(1e9, 0, 0); return name; } const t = this.things.knock(x, y, z, r); return t; }
+  private lost: Copy[] = [];
+  mend() { for (const q of this.lost) q.gone = false; this.lost.length = 0; this.things.mend(); this.at.set(1e9, 0, 0); }
   private lap = new THREE.Matrix4();
   /** What was struck swings back; what floats rides the water. */
   sway(dt: number, t: number) {
@@ -105,7 +109,7 @@ export class City {
     this.time.value = t; const d = cam.getWorldDirection(new THREE.Vector3()); if (d.dot(this.dir) > 0.996 && cam.position.distanceToSquared(this.at) < 1) return; this.dir.copy(d); this.at.copy(cam.position);
     for (const [n, c] of this.copies) {
       const reach = n.startsWith('wr_') && !/bus|van|pickup|burnt|tent|tower/.test(n) ? far * 0.44 : far, mesh = this.mesh.get(n)!, low = this.small.get(n)!, lit = mesh.geometry.attributes.lit as THREE.InstancedBufferAttribute, dim = low.geometry.attributes.lit as THREE.InstancedBufferAttribute, near: [number, Copy][] = []; let k = 0, j = 0;
-      for (const i of c) { const dx = i.x - this.at.x, dz = i.z - this.at.z, dist = Math.hypot(dx, dz); i.i = -1; if (dist - i.r > reach || (dist > i.r + 1 && dx * d.x + dz * d.z < -i.r)) continue; if (dist - i.r > fine) { low.setMatrixAt(j, i.m); dim.setX(j++, i.lit); } else near.push([dist - i.r, i]); }
+      for (const i of c) { const dx = i.x - this.at.x, dz = i.z - this.at.z, dist = Math.hypot(dx, dz); i.i = -1; if (i.gone || dist - i.r > reach || (dist > i.r + 1 && dx * d.x + dz * d.z < -i.r)) continue; if (dist - i.r > fine) { low.setMatrixAt(j, i.m); dim.setX(j++, i.lit); } else near.push([dist - i.r, i]); }
       near.sort((a, b) => a[0] - b[0]); let c0 = 0; if (n === 'wr_float') this.afloat = near.map((v) => v[1]); for (const [q, i] of near) { i.i = k; mesh.setMatrixAt(k, i.rock && i.now ? i.now : i.m); lit.setX(k++, i.lit); if (q < 13) c0 = k; } mesh.userData.close = c0; low.count = j; low.visible = j > 0; low.instanceMatrix.needsUpdate = dim.needsUpdate = j > 0;
       mesh.count = k; mesh.visible = k > 0; mesh.instanceMatrix.needsUpdate = true; lit.needsUpdate = true;
     }

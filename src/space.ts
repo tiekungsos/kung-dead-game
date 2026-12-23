@@ -81,6 +81,12 @@ export class Space {
   unwall(w: Wall) { if (!w.on) return; w.on = false; for (const [l, c] of w.opens ?? []) { const k = c * LAYERS + l, n = (this.closers.get(k) ?? 1) - 1; this.closers.set(k, n); if (n <= 0) this.stop[l][c] = 0; } }
   rewall(w: Wall) { if (w.on) return; w.on = true; for (const [l, c] of w.opens ?? []) { const k = c * LAYERS + l; this.closers.set(k, (this.closers.get(k) ?? 0) + 1); this.stop[l][c] = 1; } }
 
+  /** Is this a place people get to? */ known(x: number, z: number, y: number) { return this.reachable(x, z, y); }
+  /** Something has been taken away here: let the dead walk where nothing stands any more. Gives back a way to undo it. */
+  reopen(x: number, z: number, r: number, y: number) {
+    const was: [number, number][] = []; for (let Z = Math.floor(z - r); Z <= z + r; Z++) for (let X = Math.floor(x - r); X <= x + r; X++) { const c = this.cell(X + 0.5, Z + 0.5), b = this.has[c]; for (let l = 0; l < LAYERS; l++) { if (!(b & (1 << l)) || !this.stop[l][c] || (this.closers.get(c * LAYERS + l) ?? 0) > 0) continue; const h = this.hgt[l][c] / 100; if (Math.abs(h - y) > 0.9) continue; let shut = false; for (const w of this.around(X + 0.5, Z + 0.5, 1)) { if (!w.on || w.soft || w.y1 <= h + 0.48 || w.y0 >= h + 1.4) continue; const dx = w.x1 - w.x0, dz = w.z1 - w.z0, t = clamp(((X + 0.5 - w.x0) * dx + (Z + 0.5 - w.z0) * dz) / (dx * dx + dz * dz || 1), 0, 1); if (Math.hypot(X + 0.5 - w.x0 - dx * t, Z + 0.5 - w.z0 - dz * t) < 0.42) { shut = true; break; } } if (!shut) { this.stop[l][c] = 0; was.push([l, c]); } } } return () => { for (const [l, c] of was) this.stop[l][c] = 1; };
+  }
+
   /** Walls listed around a point; some may come twice. */
   *around(x: number, z: number, r: number) { for (let a = this.g(z - r); a <= this.g(z + r); a++) for (let b = this.g(x - r); b <= this.g(x + r); b++) for (const i of this.wallAt[a * G + b]) yield this.walls[i]; }
 
@@ -93,17 +99,17 @@ export class Space {
     p.x = clamp(p.x, 4 - HALF, HALF - 4); p.z = clamp(p.z, 4 - HALF, HALF - 4);
   }
 
-  hitNormal = new THREE.Vector3(0, 1, 0); hitKind: Surface = 'stone';
+  /** The wall the last ray ended on, if it was one. */ hitWall: Wall | null = null; hitNormal = new THREE.Vector3(0, 1, 0); hitKind: Surface = 'stone';
   /** Distance to the first solid thing along a ray. */
   trace(ray: THREE.Ray, far: number) {
-    const o = ray.origin, d = ray.direction, st = ++this.stamp; let best = far;
+    const o = ray.origin, d = ray.direction, st = ++this.stamp; let best = far; this.hitWall = null;
     if (d.y < -1e-5) { const a = (CURB - o.y) / d.y; if (a > 0 && a < best && this.ground(o.x + d.x * a, o.z + d.z * a) > CURB * 0.6) { best = a; this.hitNormal.set(0, 1, 0); this.hitKind = 'stone'; } else { const b = (WATER - o.y) / d.y; if (b > 0 && b < best) { best = b; this.hitNormal.set(0, 1, 0); this.hitKind = 'water'; } } }
     const step = 4; let last = -1; for (let s = 0; s <= best + step; s += step) {
       const a = this.g(o.z + d.z * s), b = this.g(o.x + d.x * s), c = a * G + b; if (c === last) continue; last = c;
       for (let q = Math.max(0, a - 1); q <= Math.min(G - 1, a + 1); q++) for (let e = Math.max(0, b - 1); e <= Math.min(G - 1, b + 1); e++) {
         const cc = q * G + e; if ((q !== a || e !== b) && !this.touch(o, d, s, q, e)) continue;
-        for (const i of this.wallAt[cc]) { if (this.stampW[i] === st) continue; this.stampW[i] = st; const w = this.walls[i]; if (!w.on && !w.rows) continue; const dx = w.x1 - w.x0, dz = w.z1 - w.z0, den = d.x * dz - d.z * dx; if (Math.abs(den) < 1e-7) continue; const t = ((w.x0 - o.x) * dz - (w.z0 - o.z) * dx) / den, u = ((w.x0 - o.x) * d.z - (w.z0 - o.z) * d.x) / den; if (t <= 1e-3 || t >= best || u < 0 || u > 1) continue; const y = o.y + d.y * t; if (y < w.y0 || y > w.y1 || (w.gone && (w.gone >> Math.floor(((y - w.y0 - 0.05) / (w.y1 - w.y0 - 0.05)) * w.rows!)) & 1)) continue; best = t; const l = Math.hypot(dx, dz), f = den > 0 ? 1 : -1; this.hitNormal.set((-dz / l) * f, 0, (dx / l) * f); this.hitKind = w.kind; }
-        for (const i of this.deckAt[cc]) { if (this.stampD[i] === st) continue; this.stampD[i] = st; const k = this.decks[i], m = (k.yb - k.ya) / k.len, den = d.y - m * (d.x * k.ux + d.z * k.uz); if (Math.abs(den) < 1e-6) continue; const t = (k.ya + m * ((o.x - k.ax) * k.ux + (o.z - k.az) * k.uz) - o.y) / den; if (t <= 1e-3 || t >= best) continue; const px = o.x + d.x * t - k.ax, pz = o.z + d.z * t - k.az, al = px * k.ux + pz * k.uz; if (al < 0 || al > k.len || Math.abs(px * -k.uz + pz * k.ux) > k.w / 2) continue; best = t; this.hitNormal.set(0, den < 0 ? 1 : -1, 0); this.hitKind = 'stone'; }
+        for (const i of this.wallAt[cc]) { if (this.stampW[i] === st) continue; this.stampW[i] = st; const w = this.walls[i]; if (!w.on && !w.rows) continue; const dx = w.x1 - w.x0, dz = w.z1 - w.z0, den = d.x * dz - d.z * dx; if (Math.abs(den) < 1e-7) continue; const t = ((w.x0 - o.x) * dz - (w.z0 - o.z) * dx) / den, u = ((w.x0 - o.x) * d.z - (w.z0 - o.z) * d.x) / den; if (t <= 1e-3 || t >= best || u < 0 || u > 1) continue; const y = o.y + d.y * t; if (y < w.y0 || y > w.y1 || (w.gone && (w.gone >> Math.floor(((y - w.y0 - 0.05) / (w.y1 - w.y0 - 0.05)) * w.rows!)) & 1)) continue; best = t; const l = Math.hypot(dx, dz), f = den > 0 ? 1 : -1; this.hitNormal.set((-dz / l) * f, 0, (dx / l) * f); this.hitKind = w.kind; this.hitWall = w; }
+        for (const i of this.deckAt[cc]) { if (this.stampD[i] === st) continue; this.stampD[i] = st; const k = this.decks[i], m = (k.yb - k.ya) / k.len, den = d.y - m * (d.x * k.ux + d.z * k.uz); if (Math.abs(den) < 1e-6) continue; const t = (k.ya + m * ((o.x - k.ax) * k.ux + (o.z - k.az) * k.uz) - o.y) / den; if (t <= 1e-3 || t >= best) continue; const px = o.x + d.x * t - k.ax, pz = o.z + d.z * t - k.az, al = px * k.ux + pz * k.uz; if (al < 0 || al > k.len || Math.abs(px * -k.uz + pz * k.ux) > k.w / 2) continue; best = t; this.hitNormal.set(0, den < 0 ? 1 : -1, 0); this.hitKind = 'stone'; this.hitWall = null; }
       }
     } return best;
   }
