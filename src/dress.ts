@@ -381,11 +381,11 @@ export class Dress {
   }
   private near2 = new Map<number, Copy[]>(); private shown: Copy[] = []; private turn = 0;
   /** Keep what is near; what lies outside the picture is left out by the batch itself. */
-  update(eye: THREE.Vector3, force = false) {
-    if (!force && eye.distanceToSquared(this.at) < 2) return; this.at.copy(eye); const { high } = this.o, far = high ? 1 : 0.55, R = 4, i0 = Math.floor(eye.x / 20), j0 = Math.floor(eye.z / 20), now: Copy[] = [], stamp = ++this.turn;
+  update(eye: THREE.Vector3, force = false, reach = 1) {
+    if (!force && eye.distanceToSquared(this.at) < 2) return; this.at.copy(eye); const { high } = this.o, far = (high ? 1 : 0.55) * reach, R = 4, i0 = Math.floor(eye.x / 20), j0 = Math.floor(eye.z / 20), now: Copy[] = [], stamp = ++this.turn;
     for (let i = i0 - R; i <= i0 + R; i++) for (let j = j0 - R; j <= j0 + R; j++) for (const c of this.near2.get(i * 1000 + j) ?? []) { if (c.gone || (!high && c.thin) || Math.hypot(c.x - eye.x, c.z - eye.z) + Math.max(0, Math.abs(c.y - eye.y) - 3) * 2.2 - c.r > c.t.k.reach * far) continue; c.turn = stamp; now.push(c); if (!c.on) { c.on = true; c.t.mesh.setVisibleAt(c.id, true); } }
     for (const c of this.shown) if (c.turn !== stamp) { c.on = false; c.t.mesh.setVisibleAt(c.id, false); } this.shown = now;
-    for (const f of this.flats) f.mesh.visible = Math.max(Math.abs(f.x - eye.x), Math.abs(f.z - eye.z)) < (high ? 48 : 34) && Math.abs(f.y - eye.y) < 7;
+    for (const f of this.flats) f.mesh.visible = Math.max(Math.abs(f.x - eye.x), Math.abs(f.z - eye.z)) < (high ? 48 : 34) * reach && Math.abs(f.y - eye.y) < 7;
   }
   /** A blast: light things within reach are gone, tall ones too when it is close. Returns where they stood, to throw pieces from. The way for the dead does not change. */
   shatter(p: THREE.Vector3, r: number) { const out: { p: THREE.Vector3; size: number; name: string }[] = []; for (const t of this.types) for (const c of t.list) { if (c.gone || Math.abs(c.y - p.y) > r + 1 || Math.hypot(c.x - p.x, c.z - p.z) > r * (t.k.h > 1 ? 0.55 : 1) || t.k.name === 'pole') continue; c.gone = true; for (const w of c.walls) w.on = false; out.push({ p: new THREE.Vector3(c.x, c.y + Math.min(1, t.k.h * 0.5), c.z), size: Math.max(t.k.hx, t.k.hz), name: t.k.name }); } if (out.length) this.at.set(1e9, 0, 0); return out; }

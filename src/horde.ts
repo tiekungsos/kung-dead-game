@@ -140,7 +140,7 @@ export class HordeModel {
   private addKind(kind: Skin, skins: THREE.SkinnedMesh[]) {
     const tex = this.boneTex, room = ROOM[kind], set: Set_ = { lods: [], frame: [], look: [], dye: [], counts: [0, 0, 0], core: null }, remap = skins[0].skeleton.bones.map((b) => this.names.indexOf(b.name)); let cuts = this.cuts;
     const src = skins[0].material as THREE.MeshStandardMaterial;
-    src.emissiveIntensity = 3.2;
+    (src.emissiveMap?.image as ImageBitmap | undefined)?.close?.(); src.emissiveMap = null; /* what glows is worked out in the shader; the map was a hundred megabytes of black */
     skins.forEach((skin, level) => {
       const geo = skin.geometry.clone();
       const si = geo.attributes.skinIndex, sw = geo.attributes.skinWeight;

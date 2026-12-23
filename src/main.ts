@@ -27,7 +27,7 @@ import { Bot, FALLEN } from './bots';
 import { Hud } from './hud';
 import { Fx } from './fx';
 import { Sound } from './audio';
-import { loadGlb } from './load';
+import { letGo, loadGlb, useSizes } from './load';
 import { CHARMS, CHARM_IDS, Charms, PAIRS, type CharmId } from './charms';
 import { FEATS, Rank, type Gain } from './rank';
 import { BIGS, Bosses, LOOKS, isBig, type Act, type Big, type Deed } from './bosses';
@@ -64,7 +64,7 @@ let mode = params.get('mode') === 'stress' ? 'stress' : 'mission'; /** 'stress' 
 let game: ModeId | '' = (() => { const g = params.get('game') ?? keep.getItem('kd.game') ?? 'escape'; return isMode(g) ? g : ''; })();
 /** Alone, the referee sits in this page and keeps the same rules as the server. */
 const ME = 1; let solo: Referee | null = null; const meId = () => (net.live ? net.me : ME);
-document.body.classList.toggle('t', touch); document.body.classList.toggle('plain', !high); useLite(!high); progress.on = (k) => { const b = $<HTMLButtonElement>('#go'); if (b.disabled) put(b, () => k > 0.995 ? L('Setting the scene', 'กำลังเตรียมเมือง') : `${L('Loading', 'กำลังโหลด')} ${Math.round(k * 100)}%`); };
+document.body.classList.toggle('t', touch); document.body.classList.toggle('plain', !high); useLite(!high); useSizes(level === 'low' ? { colour: 1024, bump: 512, shine: 256 } : level === 'mid' ? { colour: 1024, bump: 512, shine: 256 } : level === 'ultra' ? { colour: 4096, bump: 2048, shine: 1024 } : { colour: 2048, bump: 1024, shine: 512 }); progress.on = (k) => { const b = $<HTMLButtonElement>('#go'); if (b.disabled) put(b, () => k > 0.995 ? L('Setting the scene', 'กำลังเตรียมเมือง') : `${L('Loading', 'กำลังโหลด')} ${Math.round(k * 100)}%`); };
 
 carving();
 // ---------- renderer ----------
@@ -85,7 +85,7 @@ const model = new HordeModel();
 const city = new City(), [guns] = await Promise.all([loadGuns(), model.load('cast', high), city.load()]);
 await Promise.all((['office', 'aunt', 'runner'] as Skin[]).map((k) => model.loadKind(k)));
 const gore = new Gore(scene, high), layer0 = new Bodies(model), rests = layer0.settle(40); // not flushed: the first upload has to carry every row
-const world = new World(scene, high, renderer, city, gore, rests); await world.load(); world.hang(); carvable(scene, () => false); const moved = clearSpots(); const mission = new Mission(world, scene); Hero.floor = (x, z, y) => world.ground(x, z, y); const loose = new Loose(scene, world.space, high);
+World.lampsAtOnce = level === 'mid' ? 5 : 8; const world = new World(scene, high, renderer, city, gore, rests); await world.load(); world.hang(); carvable(scene, () => false); const moved = clearSpots(); const mission = new Mission(world, scene); Hero.floor = (x, z, y) => world.ground(x, z, y); const loose = new Loose(scene, world.space, high);
 /** The dressing of the ruins is different every round: if something ended up on a stop, step aside to the nearest free floor. */
 function clearSpots() {
   const S = world.space, s = world.spots, out: string[] = [], free = (p: THREE.Vector3) => { const q = p.clone(); S.collide(q, 0.36); return q.distanceTo(p) < 0.05 && Math.abs(S.surface(p.x, p.z, p.y + 0.1) - p.y) < 0.08; }, near = (p: THREE.Vector3, ok: (q: THREE.Vector3) => boolean) => { const q = p.clone(); for (let i = 0; i < 260; i++) { const d = 9 * Math.sqrt(i / 260); q.set(p.x + Math.cos(i * 2.4) * d, p.y, p.z + Math.sin(i * 2.4) * d); if (ok(q)) { if (i) { out.push(`${p.x},${p.y},${p.z} ${d.toFixed(1)}`); p.copy(q); } return; } } out.push(`${p.x},${p.y},${p.z} ไม่ได้`); };
@@ -103,7 +103,11 @@ if (high) { const k = new THREE.SpotLight(0xffffff, 0, 18, 1.18, 0.75, 1.5); k.c
 const gunFill = new THREE.PointLight(0xc4d8ea, 0.8, 3.4, 1.5); gunFill.position.set(-0.24, 0.26, -0.12); camera.add(gunFill); // spill from the torch, so the weapon reads in the dark
 const muzzleLight = new THREE.PointLight(0xffc070, 0, 14, 1.6); scene.add(muzzleLight); /** A gun that fires without a break lights the street with one steady glow, never a strobe: what that glow is heading for. */ let blaze = 0;
 
-/** Frames a second at most (0: as many as the screen shows), and whether the picture may shrink by itself. */ let limit = [30, 60, 120].includes(+store('fps', '0')) ? +store('fps', '0') : 0, auto = store('auto', '1') === '1', tooMuch = 9, easyT = 0, rateT = 0; const rate = $('#rate'); rate.hidden = store('showfps', '0') !== '1';
+/** Frames a second at most (0: as many as the screen shows), and whether the picture may shrink by itself. */ let limit = [30, 60, 120].includes(+store('fps', '0')) ? +store('fps', '0') : 0, auto = store('auto', '1') === '1', rateT = 0; const rate = $('#rate'); rate.hidden = store('showfps', '0') !== '1';
+/** How far things are drawn at each level, before any help: less to draw is what a small graphics chip is grateful for, far more than fewer pixels. */
+const BASE = () => (high ? [0.62, 0.62, 1, 1.15][gfx.crowd] : 1);
+/** What was tried last to make it lighter, how slow it was before, and how often it was no use. */
+let paced = { was: 0, by: '', vain: 0, done: false };
 let relief = 0; const lens = new Lens(); let composer: EffectComposer | null = null, bloom: UnrealBloomPass | null = null;
 if (high) {
   composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(1, 1) }));
@@ -117,7 +121,7 @@ function resize() {
 addEventListener('resize', resize); resize();
 /** Put the chosen picture on the screen, now. */
 function applyGfx() {
-  relief = 0; tooMuch = 9; easyT = 0; FULL = wish(); renderer.setPixelRatio(FULL); if (composer) {
+  relief = 0; paced = { was: 0, by: '', vain: 0, done: false }; FULL = wish(); renderer.setPixelRatio(FULL); setReach(); if (composer) {
     const n = [0, 2, 4][gfx.edge]; for (const t of [composer.renderTarget1, composer.renderTarget2]) if (t.samples !== n) { t.samples = n; t.dispose(); } bloom!.enabled = gfx.glow > 0; lens.detail(gfx.air, gfx.floor); world.polish(renderer, gfx.water);
     for (const l of [torch, world.key]) if (l) { const s = [512, 512, 1024, 2048][gfx.shadow]; l.shadow.intensity = gfx.shadow ? 1 : 0; if (l.shadow.mapSize.x !== s) { l.shadow.mapSize.set(s, s); l.shadow.map?.dispose(); l.shadow.map = null; } } }
   resize();
@@ -605,7 +609,8 @@ let rouseT = 0; function rouse(r: number, at = P.pos) { if (net.guest) { if (tim
 function runDry() { speak('dry'); if (ONCE.includes(gun.id)) { gun.owned = false; sound.motor(null, 0); } const i = guns.findIndex((g) => g.owned && g !== gun && (g.ammo > 0 || arsenal.spare(g) > 0)); if (i >= 0) { say(L(`${gun.label}: out of ammo`, `${gun.label} กระสุนหมด`), 1.4); swap(i); } else { say(L('Every gun is empty. Use your melee weapon', 'กระสุนหมดทุกกระบอก ใช้อาวุธประชิด'), 2.2); arm(true); } }
 let spool = 0; const burning = new Map<Z, number>();
 /** Fire clings: whoever it touches burns for a while. */
-function ignite(z: Z, t: number) { if (!living(z)) return; if (net.guest) { if (!burnOut.includes(z.id)) burnOut.push(z.id); if (!burning.has(z)) rank.now.burns++; return; } z.by = striker || net.me; if (!burning.has(z)) { if (z.by === net.me) rank.now.burns++; if (Math.random() < 0.6) sound.cry(v1.set(z.x, 1.4, z.z), 'rage', z.high); if (z.state === 'lure') startle(z); if (z.state === 'wire') drop(z); } burning.set(z, Math.max(burning.get(z) ?? 0, t)); }
+const lit3 = new WeakSet<Z>();
+function ignite(z: Z, t: number) { if (!living(z)) return; if (net.guest) { if (!burnOut.includes(z.id)) burnOut.push(z.id); if (!lit3.has(z)) { lit3.add(z); rank.now.burns++; } return; } z.by = striker || net.me; if (!burning.has(z)) { if (z.by === net.me) rank.now.burns++; if (Math.random() < 0.6) sound.cry(v1.set(z.x, 1.4, z.z), 'rage', z.high); if (z.state === 'lure') startle(z); if (z.state === 'wire') drop(z); } burning.set(z, Math.max(burning.get(z) ?? 0, t)); }
 function stepBurning(dt: number) { for (const [z, t] of burning) { if (t <= 0 || !zs.includes(z) || !living(z) || (wetAt(z) && t < 0.6)) { burning.delete(z); continue; } burning.set(z, t - dt); z.hp -= dt * (z.kind === 'hunter' ? 26 : 42); z.tint = Math.max(0.16, z.tint - dt * 0.12); if (Math.random() < dt * 26) fx.flame(v1.set(z.x + (Math.random() - 0.5) * 0.4, z.y + 0.4 + Math.random() * 1.1, z.z + (Math.random() - 0.5) * 0.4), 0.55); if (z.hp <= 0) { burning.delete(z); kill(z); } } }
 function spray(from: THREE.Vector3, dir: THREE.Vector3) {
   fx.jet(mz, dir); for (const z of zs) { if (!living(z)) continue; v1.set(z.x - from.x, z.y + 1 - from.y, z.z - from.z); const d = v1.length(); if (d > gun.range || v1.dot(dir) < d * (d < 2 ? 0.7 : 0.93)) continue; ray.origin.copy(from); ray.direction.copy(v1).divideScalar(d); if (world.trace(ray, d) < d - 0.4) continue; ignite(z, 4); z.flinch = 0.12; if (net.guest) continue; z.hp -= gun.damage; if (z.hp <= 0) { burning.delete(z); kill(z); } }
@@ -1081,7 +1086,7 @@ charms.onPair = (p) => { rank.now.pairs++; setTimeout(() => { say(`${p.name}: ${
 drawRank();
 /** A spirit house where the offerings have gone black. Take what is on it, and the dead come for you; still standing when they are done, and you are owed two charms. */
 const omen = { at: null as THREE.Vector3 | null, wait: 34, left: 0, sec: 0, house: new THREE.Group(), lamp: null as (typeof world.lamps)[number] | null };
-void loadGlb('things/shrine.glb').then((g) => { omen.house.add(g.scene); g.scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m?.isMeshStandardMaterial) { m.color.setRGB(0.13, 0.055, 0.045); m.roughness = 0.55; o.castShadow = high; } }); /* black with soot and old blood */ omen.house.visible = false; scene.add(omen.house); }).catch(() => {});
+const shrine3 = loadGlb('things/shrine.glb').then((g) => { omen.house.add(g.scene); g.scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m?.isMeshStandardMaterial) { m.color.setRGB(0.13, 0.055, 0.045); m.roughness = 0.55; o.castShadow = high; } }); /* black with soot and old blood */ omen.house.visible = false; scene.add(omen.house); }).catch(() => {});
 function clearOmen(wait: number) { if (omen.lamp) { const i = world.lamps.indexOf(omen.lamp); if (i >= 0) world.lamps.splice(i, 1); omen.lamp = null; } omen.at = null; omen.house.visible = false; omen.wait = wait; }
 function stepOmen(dt: number) {
   if (mode === 'stress') return; if (omen.left > 0) { if (P.dead) { omen.left = 0; say(L('The curse has had its due', 'คำสาปได้ตัวคุณไปแล้ว'), 2.4); return; } omen.left -= dt; const n = Math.ceil(omen.left); if (n !== omen.sec) { omen.sec = n; if (n > 0) say(L(`Cursed. Hold on: ${n}`, `ต้องคำสาป ทนไว้ ${n}`), 1.4); if (n > 2 && n % 4 === 0) summon(3); } if (omen.left <= 0) { omen.left = 0; charms.due += 2; sound.bell(true); say(L('The curse is lifted. Two charms are yours', 'พ้นคำสาปแล้ว ได้ของขลัง 2 ชิ้น'), 3); } return; }
@@ -1246,7 +1251,7 @@ const blobM = new THREE.Matrix4();
 function drawHorde(dt: number) {
   let nb = 0; const blob = (x: number, y: number, z: number, s: number) => { const g = world.ground(x, z, y + 0.3); if (nb > 125 || g <= WATER || y - g > 0.8) return; blobs.setMatrixAt(nb++, blobM.makeScale(s, 1, s).setPosition(x, g + 0.015, z)); if (Math.abs(x - camPos.x) + Math.abs(z - camPos.z) > 26) return;
     const L = world.lampOver(x, g, z, lampAt); if (L.k < 0.12) return; const dx = x - L.x, dz = z - L.z, far = Math.hypot(dx, dz), up = L.y - g, long = Math.min(3.4, (1.7 * far) / Math.max(0.5, up - 1.7)); if (long < 0.35) return; const l = long + 0.15, a = Math.atan2(dx, dz); blobQ.setFromAxisAngle(tpUp, a + Math.PI); blobs.setMatrixAt(nb++, blobM.compose(blobP.set(x + (dx / far) * l * 0.5, g + 0.017, z + (dz / far) * l * 0.5), blobQ, blobS.set((s * 1.15) / 1.15, -Math.min(0.62, L.k * 0.42), l / 1.15))); }; if (P.third) blob(hero.root.position.x, hero.root.position.y, hero.root.position.z, 1); for (const m of mates.values()) blob(m.pos.x, m.pos.y, m.pos.z, 1); if (ally.on) blob(ally.pos.x, ally.pos.y, ally.pos.z, 1);
-  model.begin(); gibs.begin(); const fine = high ? gfx.crowd : 0, near = [0, 3, 6, 10][fine], mid = [7, 10, 16, 26][fine]; let l0 = [14, 6, 14, 24][fine], l1 = [16, 26, 60, 90][fine]; camera.getWorldDirection(fwd);
+  model.begin(); gibs.begin(); const fine = high ? gfx.crowd : 0, near = [0, 3, 6, 10][fine], mid = [7, 10, 16, 26][fine] * Math.min(1, 0.45 + 0.55 * world.reach / BASE()); let l0 = [14, 6, 14, 24][fine], l1 = [16, 26, 60, 90][fine]; camera.getWorldDirection(fwd);
   for (const z of zs) z.far = Math.hypot(z.x - camPos.x, z.z - camPos.z);
   for (const z of [...zs].sort((a, b) => a.far - b.far)) {
     if (z.far < 26 && !z.rag && z.state !== 'wire' && z.state !== 'swim') blob(z.x, z.y, z.z, z.scale * z.girth);
@@ -1326,18 +1331,22 @@ function tick(dt: number) {
 }
 /** Every other frame redraws the torch's shadow, the ones between redraw the mirror in the flood: never both at once. */
 let beat2 = 0;
-function render() { renderer.info.reset(); beat2 = (beat2 + 1) % (relief > 1 ? 3 : 2); world.turn = beat2; world.mirror = relief < 2 && world.mirrorOn; scene.updateMatrixWorld(); scene.matrixWorldAutoUpdate = false; renderer.shadowMap.autoUpdate = renderer.shadowMap.needsUpdate = false; cull.eye.setFromMatrixPosition(camera.matrixWorld); cull.small = [0.03, 0.03, 0.018, 0.01][gfx.water]; world.glance(renderer, camera); cull.small = high ? [0, 0.008, 0.0045, 0.003][gfx.crowd] : 0.009; const sh = gfx.shadow > 0; renderer.shadowMap.needsUpdate = sh && beat2 < 2; torch.shadow.needsUpdate = sh && beat2 === 0; if (world.key) world.key.shadow.needsUpdate = sh && beat2 === 1; /* the two take turns */ if (composer) composer.render(); else renderer.render(scene, camera); scene.matrixWorldAutoUpdate = true; info = { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }
+function render() { renderer.info.reset(); beat2 = (beat2 + 1) % (relief > 1 ? 3 : 2); world.turn = beat2; world.mirror = relief < 2 && world.mirrorOn; scene.updateMatrixWorld(); scene.matrixWorldAutoUpdate = false; renderer.shadowMap.autoUpdate = renderer.shadowMap.needsUpdate = false; cull.eye.setFromMatrixPosition(camera.matrixWorld); cull.small = [0.03, 0.03, 0.018, 0.01][gfx.water] * (1 + relief * 0.7); world.glance(renderer, camera); cull.small = high ? [0, 0.012, 0.0045, 0.003][gfx.crowd] * (1 + relief) : 0.009; const sh = gfx.shadow > 0; renderer.shadowMap.needsUpdate = sh && beat2 < 2; torch.shadow.needsUpdate = sh && beat2 === 0; if (world.key) world.key.shadow.needsUpdate = sh && beat2 === 1; /* the two take turns */ if (composer) composer.render(); else renderer.render(scene, camera); scene.matrixWorldAutoUpdate = true; info = { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }
 // Keep it smooth on slower machines: draw fewer pixels when frames run long, and give them back when there is room.
 let slowT = 0;
-/** Going back up is tried rarely, and a size that proved too much is left alone for the rest of the match: every change rebuilds the picture's buffers, which is itself a late frame. */
-
+function setReach() { world.reach = BASE() * (1 - 0.22 * relief); if (bloom) bloom.enabled = relief < 1 && gfx.glow > 0; }
+/** Lighten the picture once it is clearly late. Draw less far first, which costs nothing to change; then fewer pixels, in one step of the right size, because every change of size is itself a late picture. It never creeps up again in the middle of a match, and gives up when nothing helps: then something else sets the pace, such as a laptop saving its battery. */
 function pace60(ms: number) {
-  if (ms > 150 || !running || !auto) return; const due = limit ? 1000 / limit : 0, slow = Math.max(21, due * 1.25), fine = Math.max(17.5, due * 1.06); slowT += ms; easyT += ms; if (slowT < 2000 || frames.length < 100) return; slowT = 0; const l = frames.slice(-100).sort((a, b) => a - b), mid = l[50], now = renderer.getPixelRatio(), up = Math.min(FULL, now * 1.12);
-  const next = mid > slow ? Math.max(FULL * 0.55, now * 0.87) : mid < fine && easyT > 25000 && up < tooMuch - 0.001 && up > now + 0.01 ? up : now; if (mid > slow) { tooMuch = Math.min(tooMuch, now); easyT = 0; }
-  if (Math.abs(next - now) > 0.01) { easyT = 0; frames.length = 0; renderer.setPixelRatio(next); resize(); } else if (mid > slow && now <= FULL * 0.56 && relief < 2) { relief++; frames.length = 0; ease(); }
+  if (ms > 150 || !running || !auto || paced.done) return; slowT += ms; if (slowT < 2500 || frames.length < 60) return; slowT = 0; const l = frames.slice(-90).sort((a, b) => a - b), mid = l[l.length >> 1], due = limit ? 1000 / limit : 0, slow = Math.max(20.5, due * 1.25), now = renderer.getPixelRatio();
+  if (paced.by && mid > paced.was * 0.94) { /* that was no use: give it back, and try the other thing, or stop */ if (paced.by === 'size') { renderer.setPixelRatio(Math.min(FULL, now / 0.8)); resize(); paced.done = true; return; } relief--; setReach(); paced.vain = 1; } paced.by = ''; if (mid <= slow) return;
+  paced.was = mid; frames.length = 0; if (relief < 2 && !paced.vain) { relief++; paced.by = 'reach'; setReach(); return; } const next = Math.max(FULL * 0.6, Math.min(now * 0.8, now * Math.sqrt(16.5 / mid))); if (next < now - 0.01) { paced.by = 'size'; renderer.setPixelRatio(next); resize(); } else paced.done = true;
 }
-/** What goes next when fewer pixels are not enough: soft glow and smooth edges, then the mirror in the water. */
-function ease() { if (bloom) bloom.enabled = relief < 2 && gfx.glow > 0; if (composer && relief === 1) for (const t of [composer.renderTarget1, composer.renderTarget2]) { t.samples = 0; t.dispose(); } }
+/** Before the first match, while the menu stands: see how long one picture really takes here, and begin with what this machine can keep up. */
+function fitting() {
+  if (started || !auto || !composer) return; const gl = renderer.getContext(), px = new Uint8Array(4), T: number[] = []; for (let i = 0; i < 9; i++) { const a = performance.now(); render(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); if (i > 2) T.push(performance.now() - a); } T.sort((a, b) => a - b); const t = T[3]; took = t;
+  if (t < 13) return; relief = t > 19 ? 2 : 1; setReach(); if (t > 24) { renderer.setPixelRatio(Math.max(FULL * 0.65, FULL * Math.sqrt(19 / t))); resize(); }
+}
+let took = 0; setReach();
 /** When the next picture is due under a frame limit. Kept as a timetable, so 60 stays 60 on a screen of 144. */ let due60 = 0;
 function loop(now: number) {
   requestAnimationFrame(loop); if (limit && last) { if (now < due60 - 1) return; due60 = Math.max(due60 + 1000 / limit, now); } drawn = performance.now(); const ms = last ? now - last : 16; last = now; if (running && time > 1) { frames.push(ms); if (frames.length > 400) frames.splice(0, 200); } pace60(ms);
@@ -1349,9 +1358,9 @@ onLayer(hand, 1); hand.scale.setScalar(FP);
 function warm(root: THREE.Object3D[]) {
   const was: [THREE.Object3D, boolean, boolean][] = [], seen = (o: THREE.Object3D | null): boolean => !o || (o.visible && seen(o.parent)), lights: [THREE.Object3D, boolean][] = [];
   scene.traverse((o) => { if ((o as THREE.Light).isLight) lights.push([o, seen(o)]); });
-  for (const r of root) r.traverse((o) => was.push([o, o.visible, o.frustumCulled])); for (const [o] of was) { o.visible = true; o.frustumCulled = false; }
-  const lit = lights.map(([o, on]) => { const v = o.visible; o.visible = on; return [o, v] as const; }); render(); // the same lights as in play, or the shaders would be built for the wrong count
-  for (const [o, v] of lit) o.visible = v; for (const [o, v, f] of was) { o.visible = v; o.frustumCulled = f; }
+  const none: THREE.InstancedMesh[] = []; for (const r of root) r.traverse((o) => { was.push([o, o.visible, o.frustumCulled]); const m = o as THREE.InstancedMesh; if (m.isInstancedMesh && m.count === 0) { m.count = 1; none.push(m); } }); /* what is drawn no times at all is not made ready either */ for (const [o] of was) { o.visible = true; o.frustumCulled = false; }
+  const lit = lights.map(([o, on]) => { const v = o.visible; o.visible = on; return [o, v] as const; }); for (let i = 0; i < 3; i++) render(); /* three: shadows and mirror take turns */ // the same lights as in play, or the shaders would be built for the wrong count
+  for (const m of none) m.count = 0; for (const [o, v] of lit) o.visible = v; for (const [o, v, f] of was) { o.visible = v; o.frustumCulled = f; }
 }
 // Compile every shader now, so the first fight does not stutter: draw one zombie per detail level, both views and all effects.
 {
@@ -1361,11 +1370,15 @@ function warm(root: THREE.Object3D[]) {
   warm([scene]);
 }
 // The rarer types stream in while the menu is open.
-for (const k of [...CROWD, ...BIGS, ...SKINS.filter((q) => !CROWD.includes(q) && !isBig(q))]) if (!model.has(k)) void model.loadKind(k).then((l) => { l.forEach((m) => scene.add(m)); warm(l); });
+const coming: Promise<unknown>[] = [shrine3.then(() => warm([omen.house]))];
+for (const k of [...CROWD, ...BIGS, ...SKINS.filter((q) => !CROWD.includes(q) && !isBig(q))]) if (!model.has(k)) coming.push(model.loadKind(k).then((l) => { l.forEach((m) => scene.add(m)); warm(l); }).catch(() => {}));
+coming.push(bosses.samples().then((l) => { for (const o of l) { o.position.set(-14, 12.6, 0); scene.add(o); } warm(l); for (const o of l) scene.remove(o); }).catch(() => {}));
+void Promise.all(coming).then(() => setTimeout(() => { fitting(); letGo(renderer); setInterval(() => letGo(renderer), 9000); }, 400));
+renderer.domElement.addEventListener('webglcontextlost', () => setTimeout(() => location.reload(), 600)); // the card lost everything and there is no copy to give it: begin afresh, the seat is kept
 go.disabled = false; put(go, () => net.room?.started ? L('Rejoin', 'กลับเข้าเกม') : L('Play', 'เริ่มเล่น')); onLang(() => { if (!started) { drawParty(); drawModes(); } screen.again(); race(); }); pick(heroId); drawModes(); seats(); tellMe();
 if (naka) { addEventListener('resize', () => !started && drawParty()); net.changed = () => { if (net.lost && !won) { if (started) { running = false; sound.mute(true); } stop(net.lost); return; } seats(); }; if (net.end) { started = true; stage.show(false, heroId); document.body.classList.remove('pick'); finish(); } else if (net.live) begin(); }
 else void fetch('healthz').then((r) => r.json()).then((h) => { if (h.platform === 'naka') $('nav [data-p=p-party]').hidden = true; }).catch(() => {}); // on a platform server rooms come from the platform only
 // Test hooks: drive the simulation without a visible window.
-if (!naka || /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) Object.assign(window, { kd: { omen, curse, get omenAt() { return omen.at; }, mineHit, charms, rank, take, encore, stepCharms, bosses, jump, wreck, wrecked, city, squad, lone, startLone, finish, get ending() { return ending; }, setBots(n: number) { botsWanted = n; }, skill, breach, shards, sound_: () => sound, gibs, lose, rend, explodeAt: (p: THREE.Vector3) => { fx.fire(p); blast(p, 5, 260, 2); }, arms, hurt, get lives() { return lives; }, get out() { return out; }, PLACES, coach, picker, loose, talk, speak, P, zs, world, model, renderer, scene, camera, torch, composer, bloom, stats, tick, render, spawn, fire, swap: (i: number) => { guns[(i + guns.length) % guns.length].owned = true; if (wield) arm(false); swap(i); }, strike, toss, patch, arm, wielding: () => wield, grab, arsenal, swing, thrown, pyres, burning, ignite, guns, shells, fx, sound, view, bodies, lens, duck, reload, shockWater, explode, cast, damage, get reloading() { return reloading; }, aim(v: boolean) { ads = v; }, trigger(v: boolean) { trigger = v; }, keys, mission, setUp, find, get solo() { return solo; }, /** tests run longer than a match */ rewind() { soloT = 0; }, get stage() { return mission.stage; }, stir, ghost, event, lit: () => flashTex.visible, ally, drop: drop_, moved, net, mates, foes, crowd, act, begin, get frozen() { return frozen; }, get won() { return won; }, get frenzy() { return frenzy; }, get trance() { return trance; }, set evT(v: number) { evT = v; }, reborn, handsOf, pick, get dark() { return dark; }, set darkT(v: number) { darkT = v; }, set stage(v) { mission.stage = v; mission.sync(); }, get money() { return money; }, get kills() { return kills; }, get pops() { return pops; }, get hold() { return mission.hold; }, set hold(v) { mission.hold = v; }, interact, stageSet: stage, get hero() { return hero; }, get boss() { return boss; }, set boss(z: Z | null) { boss = z; }, clouds, play: enter, pause, god(v = true) { god = v; }, setCap(n: number, m = mode) { cap = n; mode = m; } } });
+if (!naka || /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) Object.assign(window, { kd: { letGo: () => letGo(renderer), omen, curse, get omenAt() { return omen.at; }, get paced() { return { ...paced, relief, reach: world.reach, ratio: renderer.getPixelRatio(), took, level }; }, pace60, fitting, frames, mineHit, charms, rank, take, encore, stepCharms, bosses, jump, wreck, wrecked, city, squad, lone, startLone, finish, get ending() { return ending; }, setBots(n: number) { botsWanted = n; }, skill, breach, shards, sound_: () => sound, gibs, lose, rend, explodeAt: (p: THREE.Vector3) => { fx.fire(p); blast(p, 5, 260, 2); }, arms, hurt, get lives() { return lives; }, get out() { return out; }, PLACES, coach, picker, loose, talk, speak, P, zs, world, model, renderer, scene, camera, torch, composer, bloom, stats, tick, render, spawn, fire, swap: (i: number) => { guns[(i + guns.length) % guns.length].owned = true; if (wield) arm(false); swap(i); }, strike, toss, patch, arm, wielding: () => wield, grab, arsenal, swing, thrown, pyres, burning, ignite, guns, shells, fx, sound, view, bodies, lens, duck, reload, shockWater, explode, cast, damage, get reloading() { return reloading; }, aim(v: boolean) { ads = v; }, trigger(v: boolean) { trigger = v; }, keys, mission, setUp, find, get solo() { return solo; }, /** tests run longer than a match */ rewind() { soloT = 0; }, get stage() { return mission.stage; }, stir, ghost, event, lit: () => flashTex.visible, ally, drop: drop_, moved, net, mates, foes, crowd, act, begin, get frozen() { return frozen; }, get won() { return won; }, get frenzy() { return frenzy; }, get trance() { return trance; }, set evT(v: number) { evT = v; }, reborn, handsOf, pick, get dark() { return dark; }, set darkT(v: number) { darkT = v; }, set stage(v) { mission.stage = v; mission.sync(); }, get money() { return money; }, get kills() { return kills; }, get pops() { return pops; }, get hold() { return mission.hold; }, set hold(v) { mission.hold = v; }, interact, stageSet: stage, get hero() { return hero; }, get boss() { return boss; }, set boss(z: Z | null) { boss = z; }, clouds, play: enter, pause, god(v = true) { god = v; }, setCap(n: number, m = mode) { cap = n; mode = m; } } });
 if (params.has('auto') && !net.room) enter();
 requestAnimationFrame(loop);
