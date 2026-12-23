@@ -12,7 +12,7 @@ import { WATER, CURB } from './space';
 import { Mission } from './mission';
 import { START, reseed } from './plan';
 import type { Sky } from './weather';
-import { Net, STATES, pack, packMe, unpack, unpackMe, type Ghost, type Msg } from './net';
+import { Net, type Line, STATES, pack, packMe, unpack, unpackMe, type Ghost, type Msg } from './net';
 import { Mate } from './mates';
 import { Hud } from './hud';
 import { Fx } from './fx';
@@ -29,15 +29,18 @@ import { Gore, JET, POOL, SPRAY, WALL } from './gore';
 import { progress, useLite } from './load';
 import { gunPictures } from './icons';
 import { IDS, Stage } from './stage';
+import { keep } from './keep';
+import { drawWait, early, goBack, launch as ticket, stop, toPlatform } from './lobby';
 
 const $ = <T extends HTMLElement>(s: string) => document.querySelector(s) as T;
-const params = new URLSearchParams(location.search);
+/** A match opened by the platform: no test switches from the address, no settings that would make it easier. */
+const naka = ticket !== null, asks = new URLSearchParams(location.search), params = naka ? new URLSearchParams([...asks].filter(([k]) => k === 'q' || k === 'touch')) : asks;
 const touch = matchMedia('(pointer: coarse)').matches || params.has('touch');
-const store = (k: string, d: string) => params.get(k) ?? localStorage.getItem('kd.' + k) ?? d;
+const store = (k: string, d: string) => params.get(k) ?? keep.getItem('kd.' + k) ?? d;
 const high = store('q', touch ? 'low' : 'high') === 'high';
-let cap = Math.min(200, Math.max(1, +store('n', high ? '120' : '50')));
-let mode = store('mode', 'mission');
-document.body.classList.toggle('t', touch); document.body.classList.toggle('plain', !high); useLite(!high); progress.on = (k) => { const b = $<HTMLButtonElement>('#go'); if (b.disabled) b.textContent = `กำลังโหลด ${Math.round(k * 100)}%`; };
+let cap = naka ? (high ? 120 : 60) : Math.min(200, Math.max(1, +store('n', high ? '120' : '50')));
+let mode = naka ? 'mission' : store('mode', 'mission');
+document.body.classList.toggle('t', touch); document.body.classList.toggle('plain', !high); useLite(!high); progress.on = (k) => { const b = $<HTMLButtonElement>('#go'); if (b.disabled) b.textContent = k > 0.995 ? 'กำลังเตรียมเมือง' : `กำลังโหลด ${Math.round(k * 100)}%`; };
 
 // ---------- renderer ----------
 const renderer = new THREE.WebGLRenderer({ antialias: !high, powerPreference: 'high-performance' });
@@ -50,7 +53,8 @@ const camera = new THREE.PerspectiveCamera(72, 1, 0.05, 420); camera.rotation.or
 
 // ---------- playing together ----------
 /** A room is joined before the city is built, because everyone in it needs the same places. */
-const net = new Net(), asked = params.get('room'); if (asked) { try { const known = asked === 'new' || asked === 'quick'; const room = await net.join(known ? asked : 'code', known ? '' : asked.toUpperCase(), localStorage.getItem('kd.name') ?? '', localStorage.getItem('kd.hero') ?? 'rescue'); reseed(room.seed); reseedLoot(room.seed); const q = new URLSearchParams(location.search); q.set('room', room.code); history.replaceState(null, '', '?' + q); mode = 'mission'; } catch (e) { net.lost = (e as Error).message; } }
+const net = new Net(), asked = params.get('room'); if (ticket) { try { const room = await net.join('naka', '', '', keep.getItem('kd.hero') ?? '', ticket); reseed(room.seed); reseedLoot(room.seed); early(net); } catch (e) { stop((e as Error).message); await new Promise(() => {}); } }
+else if (asked) { try { const known = asked === 'new' || asked === 'quick'; const room = await net.join(known ? asked : 'code', known ? '' : asked.toUpperCase(), keep.getItem('kd.name') ?? '', keep.getItem('kd.hero') ?? 'rescue'); reseed(room.seed); reseedLoot(room.seed); const q = new URLSearchParams(location.search); q.set('room', room.code); history.replaceState(null, '', '?' + q); mode = 'mission'; } catch (e) { net.lost = (e as Error).message; } }
 const model = new HordeModel();
 const city = new City(), [guns] = await Promise.all([loadGuns(), model.load('cast', high), city.load()]);
 await Promise.all((['office', 'aunt', 'runner'] as Skin[]).map((k) => model.loadKind(k)));
@@ -63,7 +67,7 @@ function clearSpots() {
 }
 const fx = new Fx(scene); fx.bindScale(scene);
 fx.ground = (x, z, y) => world.ground(x, z, y);
-const sound = new Sound(); fx.onCasing = (p, wet, hull) => sound.casing(p, wet, hull); world.onThunder = () => sound.thunder(); world.weather.onChange = (t) => { if (running && !quiet) say(t, 2.4); }; { const k = params.get('sky') ?? store('sky', ''), show = (v: string) => world.weather.hold((v || null) as Sky | null); if (k) show(k); for (const i of document.querySelectorAll<HTMLInputElement>('#sky input')) { i.checked = i.value === k; i.onchange = () => { localStorage.setItem('kd.sky', i.value); show(i.value); }; } }
+const sound = new Sound(); fx.onCasing = (p, wet, hull) => sound.casing(p, wet, hull); world.onThunder = () => sound.thunder(); world.weather.onChange = (t) => { if (running && !quiet) say(t, 2.4); }; { const k = params.get('sky') ?? store('sky', ''), show = (v: string) => world.weather.hold((v || null) as Sky | null); if (k) show(k); for (const i of document.querySelectorAll<HTMLInputElement>('#sky input')) { i.checked = i.value === k; i.onchange = () => { keep.setItem('kd.sky', i.value); show(i.value); }; } }
 for (const s of model.sets.values()) s.lods.forEach((m) => scene.add(m));
 
 const torch = new THREE.SpotLight(0xf4f0e2, 58, 50, 0.62, 0.95, 1.05);
@@ -103,7 +107,7 @@ function handsOf(id: HeroId) { let h = wardrobe.get(id); if (!h) wardrobe.set(id
 const onLayer = (o: THREE.Object3D, l: number) => o.traverse((c) => c.layers.set(l));
 onLayer(flashTex, 1);
 
-let started = false; let heroId = (localStorage.getItem('kd.hero') ?? 'rescue') as HeroId; if (!HEROES[heroId]) heroId = 'rescue'; const pictures = gunPictures(renderer, guns);
+let started = false; let heroId = (keep.getItem('kd.hero') ?? 'rescue') as HeroId; if (!HEROES[heroId]) heroId = 'rescue'; const pictures = gunPictures(renderer, guns);
 const stage = new Stage(scene, () => new Hero(scene, high, true)); await Promise.all(IDS.map((id) => stage.cast[id].use(id))); let hero = stage.cast[heroId]; const perk = () => HEROES[heroId]; await handsOf(heroId);
 
 view.on = (e) => sound.foley(e, e === 'cloth' ? 0.35 : 0.6); view.onMag = (all) => { const n = Math.min(gun.mag - gun.ammo, all ? 999 : 1, arsenal.spare(gun)); gun.ammo += n; arsenal.use(gun, n); };
@@ -191,17 +195,19 @@ function stepEvents(dt: number) {
 let heat3 = 0; function mood(dt: number) { let near = 0; for (const z of zs) if ((z.state === 'chase' || z.state === 'attack') && z.far < 24) near++; const hot = mission.defending || frenzy > 0 || trance > 0 || near >= 7 || (mode === 'stress'); heat3 = hot ? Math.max(heat3, 7) : heat3 - dt; sound.music(!running ? 'off' : boss && living(boss) && boss.far < 60 ? 'boss' : heat3 > 0 ? 'fight' : 'calm'); }
 const quiet = params.has('auto') && !params.has('events');
 
+/** The leader only reports who fell to whom; the server decides what it is worth and keeps the ranking. */
+function claim(z: Z, how: { head?: boolean; kneel?: boolean } = {}) { if (!net.live || !net.leads) return; if (births.length) hello(); if (!shotSeen) tellShot(); net.send({ t: 'wkill', id: z.id, by: z.by || net.me, ...how }); }
 function award(base: number, by = 0) { if (net.live && by && by !== net.me) { if (net.leads) net.send({ t: 'wpay', to: by, n: base }); return; } combo++; comboT = 3.2; bestCombo = Math.max(bestCombo, combo); kills++; money += Math.round(base * (1 + Math.min(combo, 50) * 0.05) * (perk().pay ?? 1)); }
 function kill(z: Z, base = TYPE[z.kind].pay) {
-  if (!living(z) || net.guest) return; if (z.kind === 'hunter') return wound(z); if (z.elite) { base = 1500; tell(`ล้ม${z.elite.name}ได้แล้ว!`, 3); sound.boom(v1.set(z.x, z.y + 1, z.z)); prize(z); if (boss === z) boss = null; z.elite = undefined; } const bit = coreBit(z.skin);
+  if (!living(z) || net.guest) return; if (z.kind === 'hunter') return wound(z); claim(z, { head: base > TYPE[z.kind].pay }); if (z.elite) { base = 1500; tell(`ล้ม${z.elite.name}ได้แล้ว!`, 3); sound.boom(v1.set(z.x, z.y + 1, z.z)); prize(z); if (boss === z) boss = null; z.elite = undefined; } const bit = coreBit(z.skin);
   z.state = 'dying'; z.clip = 'shot'; z.t = 0.75; z.age = 0; z.hp = 0; z.glow = z.mask & bit ? 0 : 0.8;
   if (Math.random() < 0.55) sound.cry(v1.set(z.x, 1.2, z.z), 'death', z.high); collapse(z); z.wake = !(z.mask & bit) && !(z.mask & 16) && z.kind !== 'bloater' && Math.random() < 0.28 ? 6 + Math.random() * 6 : 0; award(base, z.by); burning.delete(z); spoils(z); if (z.kind === 'bloater') gas(z);
 }
 // The hunter only goes down for good at the end; before that enough damage or a shock makes it kneel.
 let boss: Z | null = null;
 function wound(z: Z) {
-  if ((mission.stage >= 4 && z.gen > 0) || z.gen > 2) { prize(z); z.state = 'dying'; z.clip = 'shot'; z.t = 0.75; z.age = 0; z.hp = 0; z.wake = 0; collapse(z); boss = null; award(TYPE.hunter.pay, z.by); tell('ล้มผู้ล่าได้แล้ว!', 3); sound.boom(v1.set(z.x, 1, z.z)); return; }
-  z.gen++; z.state = 'stun'; z.clip = 'shock'; z.t = 0.4; z.age = 0; z.hp = TYPE.hunter.hp; award(300, z.by); tell(mission.stage >= 4 ? 'มันทรุดแล้ว ซ้ำอีก!' : 'ผู้ล่าหยุดชั่วคราว หนีก่อน', 2);
+  if ((mission.stage >= 4 && z.gen > 0) || z.gen > 2) { prize(z); z.state = 'dying'; z.clip = 'shot'; z.t = 0.75; z.age = 0; z.hp = 0; z.wake = 0; collapse(z); boss = null; claim(z); award(TYPE.hunter.pay, z.by); tell('ล้มผู้ล่าได้แล้ว!', 3); sound.boom(v1.set(z.x, 1, z.z)); return; }
+  z.gen++; z.state = 'stun'; z.clip = 'shock'; z.t = 0.4; z.age = 0; z.hp = TYPE.hunter.hp; claim(z, { kneel: true }); award(300, z.by); tell(mission.stage >= 4 ? 'มันทรุดแล้ว ซ้ำอีก!' : 'ผู้ล่าหยุดชั่วคราว หนีก่อน', 2);
 }
 const clouds: { p: THREE.Vector3; t: number }[] = [];
 function gas(z: Z) { if (net.live && net.leads) net.send({ t: 'wgas', p: [z.x, z.y + 1, z.z], s: 6 }); const p = new THREE.Vector3(z.x, z.y + 1, z.z); clouds.push({ p, t: 6 }); fx.burstGas(p); sound.pop(p); blast(p, 2.8, 120, 3); }
@@ -494,7 +500,7 @@ function act(what: string, i = 0) {
   else if (what === 'fuse' && m.stage === 1 && !m.got[i] && i >= 0 && i < 3) { m.got[i] = true; m.sync(); const n = m.got.filter(Boolean).length; if (n === 3) done('ครบแล้ว ไปสตาร์ตเครื่องปั่นไฟ'); else { sound.chime(); tell(`ได้ฟิวส์ ${n} จาก 3 ตัว`, 2.5, 'chime'); } }
   else if (what === 'gen' && m.stage === 2 && !m.defending) { m.hold = 50; P.safe.copy(P.pos); sound.alarm(); tell('เสียงเครื่องเรียกฝูงใหญ่ ต้านไว้!', 3, 'alarm'); world.strike(); }
   else if (what === 'panel' && m.stage === 3) { sound.alarm(); bossT = Math.min(bossT, 1); done('ไฟมาแล้ว รถไฟจะออก ขึ้นชานชาลา ๑'); }
-  else if (what === 'train' && m.stage === 4) { m.next(); world.trainDoor = true; won = true; if (net.live) snapshot(); finish(); }
+  else if (what === 'train' && m.stage === 4) { m.next(); world.trainDoor = true; if (net.live) { snapshot(); return; } won = true; finish(); }
 }
 function interact(): { text: string; run: () => void; hold?: boolean } | null {
   const near = (p: THREE.Vector3, r: number) => Math.abs(p.y - P.pos.y) < 1.6 && Math.hypot(p.x - P.pos.x, p.z - P.pos.z) < r, s = world.spots;
@@ -539,16 +545,18 @@ function born(q: ReturnType<typeof bornNote>) {
   if (byId.has(q.id)) return; if (zs.length >= MAX - 4) { const i = zs.findIndex((z) => z.state === 'corpse'); if (i < 0) return; zs.splice(i, 1); }
   const z: Z = { id: q.id, by: 0, kind: q.kind, skin: q.skin, x: q.x, y: q.y, z: q.z, yaw: q.yaw, state: q.state, clip: 'i_zombie', t: Math.random() * 3, run: q.speed > 2.5, hp: q.hp, core: TYPE[q.kind].core, limb: { armR: 60, legL: 65, legR: 65 }, mask: q.mask, speed: q.speed, scale: q.scale, tint: q.tint, blood: q.blood, glow: 1, hit: false, age: 0, groan: Math.random() * 5, wake: 0, flinch: 0, fuse: 0, gen: 0, row: 0, m: new THREE.Matrix4(), vis: false, far: 99, rag: 0, lost: 0, pose: newPose(), push: [], pushAt: 0, spin: 0, high: q.high, gait: q.gait, stand: q.stand, dye: q.dye, girth: q.girth, elite: q.name ? { name: q.name, max: q.max ?? 1, t: 5 } : undefined }; zs.push(z); byId.set(z.id, z); if (q.state === 'rise') fx.splash(v1.set(z.x, WATER, z.z), 3);
 }
+/** Introduce the newly dead, to everyone or to one who came back. */
+function hello(to = 0) { const l = (to ? zs.filter((z) => z.state !== 'corpse') : births).map(bornNote); for (let i = 0; i < l.length; i += 30) net.send({ t: 'wborn', to: to || undefined, l: l.slice(i, i + 30) }); if (!to) births.length = 0; }
 /** The leader's word on where everybody is, twelve times a second. */
 function snapshot(to = 0) {
-  if (births.length || to) { const l = (to ? zs.filter((z) => z.state !== 'corpse') : births).map(bornNote); for (let i = 0; i < l.length; i += 30) net.send({ t: 'wborn', to: to || undefined, l: l.slice(i, i + 30) }); if (!to) births.length = 0; }
+  if (births.length || to) hello(to);
   const l: Ghost[] = zs.filter((z) => z.state !== 'corpse' || z.age < 3).map((z) => ({ id: z.id, x: z.x, y: z.y, z: z.z, yaw: z.yaw, state: STATES.indexOf(z.state), speed: z.speed, mask: z.mask, hp: z.hp / (z.elite?.max ?? TYPE[z.kind].hp), glow: z.glow, flags: (burning.has(z) ? 1 : 0) | (z.run ? 2 : 0) })), g = mission.got;
   net.raw(pack({ time, stage: mission.stage, got: (g[0] ? 1 : 0) | (g[1] ? 2 : 0) | (g[2] ? 4 : 0), hold: mission.hold, boss: boss && living(boss) ? boss.id : 0, bossHp: boss ? boss.hp / (boss.elite?.max ?? TYPE.hunter.hp) : 0, frenzy, count: l.length }, l));
 }
 let bossShare = -1;
 function hearWorld(d: DataView) {
   if (!net.guest || !started) return; const [w, l] = unpack(d), seen = new Set<number>(); frenzy = w.frenzy; mission.hold = w.hold; bossShare = w.boss ? w.bossHp : -1; boss = w.boss ? byId.get(w.boss) ?? null : null;
-  const got = [1, 2, 4].map((b) => (w.got & b) > 0); if (w.stage !== mission.stage || got.some((g, i) => g !== mission.got[i])) { mission.got = got; if (w.stage > mission.stage) P.safe.copy(P.pos); mission.stage = w.stage; mission.sync(); if (w.stage >= 5 && !won) { world.trainDoor = true; won = true; finish(); } }
+  const got = [1, 2, 4].map((b) => (w.got & b) > 0); if (w.stage !== mission.stage || got.some((g, i) => g !== mission.got[i])) { mission.got = got; if (w.stage > mission.stage) P.safe.copy(P.pos); mission.stage = w.stage; mission.sync(); if (w.stage >= 5) world.trainDoor = true; }
   for (const g of l) {
     seen.add(g.id); const z = byId.get(g.id); if (!z) continue; const st = STATES[g.state], was = z.state; if (!z.to) { z.x = g.x; z.y = g.y; z.z = g.z; } z.to = g; z.speed = g.speed; z.glow = g.glow; z.hp = g.hp * (z.elite?.max ?? TYPE[z.kind].hp); z.run = !!(g.flags & 2); if (g.flags & 1) burning.set(z, 0.5); else burning.delete(z);
     const fresh = g.mask & ~z.mask; if (fresh) { z.mask |= g.mask; z.blood = 1; v1.set(z.x, z.y + 1.1, z.z); if (fresh & coreBit(z.skin)) { const p = v1.clone(); fx.core(p); sound.pop(p); } else fx.blood(v1, v2.set(0, 1, 0), 14); }
@@ -572,17 +580,18 @@ function stepPuppet(z: Z, i: number, dt: number) {
   }
   eul.set(0, z.yaw, z.state === 'wire' ? Math.PI : 0); quat.setFromEuler(eul); v1.set(z.x, z.y + (z.state === 'wire' ? 0.55 : crawling(z) && wet ? 0.16 : 0), z.z); z.spin = dt > 0.002 ? wrap(z.yaw - yaw0) / dt : z.spin; z.m.compose(v1, quat, v2.set(z.scale * z.girth, z.scale, z.scale * z.girth)); z.row = model.frame(z.clip, z.t, model.loops(z.clip));
 }
+function tellShot() { shotSeen = true; shotT = 0.085; camera.getWorldDirection(aimDir); net.send({ t: 'shot', d: aimDir.toArray().map((v) => +v.toFixed(3)) }); }
 /** Everything that goes out: your place, your shots, what you hit; and for the leader, the state of the world. */
 function stepNet(dt: number) {
   if ((meT -= dt) < 0) { meT = 1 / 15; net.raw(packMe({ x: P.pos.x, y: P.pos.y, z: P.pos.z, yaw: P.yaw, pitch: P.pitch, vx: P.vel.x, vz: P.vel.z, low: Math.min(1, P.low + (P.slide > 0 ? 0.4 : 0)), air: P.air ? 1 : 0, gun: guns.indexOf(gun), hp: P.hp, dead: P.dead > 0, wield, firing: trigger && !wield, kills, money })); }
   if (hitsOut.length) { net.send({ t: 'hits', l: hitsOut.splice(0, 60) }); } if (burnOut.length) net.send({ t: 'burn', l: burnOut.splice(0) });
-  shotT -= dt; if (!shotSeen && shotT <= 0) { shotSeen = true; shotT = 0.085; camera.getWorldDirection(aimDir); net.send({ t: 'shot', d: aimDir.toArray().map((v) => +v.toFixed(3)) }); }
+  shotT -= dt; if (!shotSeen && shotT <= 0) tellShot();
   if (net.leads && (snapT -= dt) < 0) { snapT = 1 / 12; snapshot(); } if ((pingT -= dt) < 0) { pingT = 3; net.beat(); }
 }
 const mateRay = new THREE.Ray();
 net.bytes = (from, kind, d) => { if (kind === 1) hearWorld(d); else if (kind === 2) mates.get(from)?.hear(unpackMe(d), time); };
 net.on = (m: Msg) => {
-  const from = m.from ?? 0, mate = mates.get(from), num = (k: string) => +(m[k] as number) || 0; if (m.t === 'go') { begin(); return; } if (m.t === 'gone') { const q = mates.get(m.id as number); if (q) { say(`${q.name} ออกจากเกม`, 2); q.gone(); mates.delete(q.id); } return; } if (m.t === 'back') { if (net.leads && started) { net.send({ t: 'wspots', to: m.id as number, l: spotList() }); snapshot(m.id as number); } return; } if (!started) return;
+  const from = m.from ?? 0, mate = mates.get(from), num = (k: string) => +(m[k] as number) || 0; if (m.t === 'go') { begin(); return; } if (m.t === 'score') { race(); return; } if (m.t === 'end') { if (started) finish(); return; } if (m.t === 'gone') { const q = mates.get(m.id as number); if (q) { say(`${q.name} ออกจากเกม`, 2); q.gone(); mates.delete(q.id); } return; } if (m.t === 'back') { if (net.leads && started) { net.send({ t: 'wspots', to: m.id as number, l: spotList() }); snapshot(m.id as number); } return; } if (!started) return;
   switch (m.t) {
     case 'shot': { if (!mate?.muzzle) return; mate.kick(); const g = guns[mate.gunAt], p = mate.muzzle.getWorldPosition(new THREE.Vector3()), dir = new THREE.Vector3(...(m.d as number[])); if (!g || g.id === 'saw') return; if (g.id === 'flamer') { fx.jet(p, dir); return; } fx.muzzle(p, dir, g.flash); fx.sparks(p, 2); mateRay.origin.copy(p); mateRay.direction.copy(dir); const d = world.trace(mateRay, 60); if (g.id === 'arc') fx.zap([p, mateRay.at(Math.min(d, 14), new THREE.Vector3())]); else fx.tracer(p, [mateRay.at(d, new THREE.Vector3())]); sound.shotAt(p); return; }
     case 'slash': mate?.slash(); return; case 'throw': caught(from, m.k === 'molotov' ? 'molotov' : 'frag', m.p as number[], m.v as number[]); return; case 'shell': launch(new THREE.Vector3(...(m.p as number[])), new THREE.Vector3(...(m.d as number[])), from); return; case 'barrel': { const b = world.barrels[num('i')]; if (b) explode(b, true); return; }
@@ -603,9 +612,11 @@ const spotList = () => { const q = world.spots; return [q.office, ...q.fuse, q.g
 /** The leader's city decides where things are, down to the last metre. */
 function placeSpots(l: number[][]) { const q = world.spots; [q.office, ...q.fuse, q.generator, q.panel, q.train].forEach((p, i) => l[i] && p.fromArray(l[i])); mission.sync(); mission.place(); }
 /** Everybody in at once, side by side. */
-function begin() { if (started) return; ledBefore = net.leads; seats(); enter(); const k = net.room!.seats.findIndex((q) => q.id === net.me), a = k * 0.8; if (k > 0) { P.pos.x += Math.cos(a * 2.6) * (0.7 + k * 0.16); P.pos.z += Math.sin(a * 2.6) * (0.7 + k * 0.16); world.collide(P.pos, 0.34); } if (net.leads) net.send({ t: 'wspots', l: spotList() }); say(`${net.room!.seats.length} คนในคืนนี้`, 3); }
+function begin() { if (started) return; ledBefore = net.leads; seats(); enter(); $('#party').hidden = true; const k = net.room!.seats.findIndex((q) => q.id === net.me), a = k * 0.8; if (k > 0) { P.pos.x += Math.cos(a * 2.6) * (0.7 + k * 0.16); P.pos.z += Math.sin(a * 2.6) * (0.7 + k * 0.16); world.collide(P.pos, 0.34); } if (net.leads) net.send({ t: 'wspots', l: spotList() }); say(`${net.room!.seats.length} คนในคืนนี้ ใครแต้มมากสุดชนะ`, 3.4); race(); if (naka && !navigator.userActivation?.hasBeenActive) { pause(); $('#lead').textContent = 'เกมเริ่มแล้ว กดเพื่อเข้าไปสู้'; go.textContent = 'เข้าเกม'; } }
+/** Your place, your points and the time left, as the server counts them. */
+function race() { const q = net.score, e = $('#race'); if (!q || !started) return; const me = q.l.find((p) => p[0] === net.me), t = `${Math.floor(q.left / 60)}:${String(q.left % 60).padStart(2, '0')}`; if (!me) return; e.innerHTML = '<b></b><span></span><i></i>'; e.children[0].textContent = `ที่ ${me[1]}`; e.children[1].textContent = `จาก ${q.l.length}  ${me[2].toLocaleString()} แต้ม`; e.children[2].textContent = `เหลือ ${t}`; e.classList.toggle('late', q.left <= 60); }
 let drawn = 0; // a hidden or covered window stops drawing, but the leader's night must go on for the others: a worker keeps the clock
-if (asked) { const w = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),40)'], { type: 'text/javascript' }))); let was = 0; w.onmessage = () => { const now = performance.now(); if (now - drawn > 180 && started && !won) for (let left = Math.min(0.3, (now - (was || now - 40)) / 1000); left > 0.001; left -= 0.05) tick(Math.min(0.05, left)); was = now; }; }
+if (asked || naka) { const w = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),40)'], { type: 'text/javascript' }))); let was = 0; w.onmessage = () => { const now = performance.now(); if (now - drawn > 180 && started && !won) for (let left = Math.min(0.3, (now - (was || now - 40)) / 1000); left > 0.001; left -= 0.05) tick(Math.min(0.05, left)); was = now; }; }
 
 // ---------- input ----------
 const keys = new Set<string>(); const stick = { x: 0, y: 0 }; let trigger = false, ads = false, running = false, useKey = false;
@@ -635,36 +646,42 @@ if (!touch) {
 // ---------- menu ----------
 const menu = $('#menu'), go = $<HTMLButtonElement>('#go'), capEl = $<HTMLInputElement>('#cap');
 const choice = (id: string, value: string, on: (v: string) => void) => { for (const r of document.querySelectorAll<HTMLInputElement>(`#${id} input`)) { r.checked = r.value === value; r.onchange = () => on(r.value); } };
-choice('mode', mode, (v) => { mode = v; localStorage.setItem('kd.mode', v); }); choice('q', high ? 'high' : 'low', (v) => { localStorage.setItem('kd.q', v); localStorage.removeItem('kd.n'); location.search = ''; });
-capEl.value = String(cap); $('#capv').textContent = String(cap); capEl.oninput = () => { cap = +capEl.value; $('#capv').textContent = capEl.value; localStorage.setItem('kd.n', capEl.value); };
-const lum = $<HTMLInputElement>('#lum'), glare = () => { renderer.toneMappingExposure = 1.4 * (+lum.value / 100); $('#lumv').textContent = lum.value + '%'; }; lum.value = store('lum', '100'); glare(); lum.oninput = () => { glare(); localStorage.setItem('kd.lum', lum.value); };
-const tabs = [...document.querySelectorAll<HTMLButtonElement>('nav button')], openPanel = (id: string | null) => { for (const b of tabs) { const on = b.dataset.p === id && b.getAttribute('aria-expanded') !== 'true'; b.setAttribute('aria-expanded', String(on)); $<HTMLElement>('#' + b.dataset.p).hidden = !on; } document.body.classList.toggle('reading', tabs.some((b) => b.getAttribute('aria-expanded') === 'true')); }; for (const b of tabs) b.onclick = () => openPanel(b.dataset.p!);
-function pick(id: HeroId) { heroId = id; hero = stage.cast[id]; if (started) stage.show(false, id); localStorage.setItem('kd.hero', id); $('#who b').textContent = HEROES[id].name; $('#who span').textContent = HEROES[id].perk; void handsOf(id); if (net.room) tellMe(); }
-{ const box = $('#load'), l = guns.map((g, i) => [g, i] as const).filter(([g]) => KITS[g.id]), show = () => { for (const b of box.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.g === gun.id)); $('#loadout b').textContent = gun.label; $('#loadout span').textContent = KITS[gun.id]!.note; }; for (const [g, i] of l) { const b = document.createElement('button'); b.type = 'button'; b.dataset.g = g.id; b.setAttribute('aria-label', g.label); b.innerHTML = `<img alt="" src="${pictures[i].url}" style="width:${Math.round(34 + pictures[i].w * 0.1)}px">`; b.onclick = () => { if (started) return; gun = g; for (const q of guns) q.model.visible = q === g; localStorage.setItem('kd.gun', g.id); show(); }; box.append(b); } show(); }
-const tune = $<HTMLInputElement>('#mus'), setTune = () => { sound.tuneVolume = +tune.value / 100; $('#musv').textContent = tune.value + '%'; }; tune.value = store('mus', '80'); setTune(); tune.oninput = () => { setTune(); localStorage.setItem('kd.mus', tune.value); };
+choice('mode', mode, (v) => { mode = v; keep.setItem('kd.mode', v); }); choice('q', high ? 'high' : 'low', (v) => { keep.setItem('kd.q', v); keep.removeItem('kd.n'); if (naka) location.reload(); else location.search = ''; });
+capEl.value = String(cap); $('#capv').textContent = String(cap); capEl.oninput = () => { cap = +capEl.value; $('#capv').textContent = capEl.value; keep.setItem('kd.n', capEl.value); };
+const lum = $<HTMLInputElement>('#lum'), glare = () => { renderer.toneMappingExposure = 1.4 * (+lum.value / 100); $('#lumv').textContent = lum.value + '%'; }; lum.value = store('lum', '100'); glare(); lum.oninput = () => { glare(); keep.setItem('kd.lum', lum.value); };
+const tabs = [...document.querySelectorAll<HTMLButtonElement>('nav [data-p]')], openPanel = (id: string | null) => { for (const b of tabs) { const on = b.dataset.p === id && b.getAttribute('aria-expanded') !== 'true'; b.setAttribute('aria-expanded', String(on)); $<HTMLElement>('#' + b.dataset.p).hidden = !on; } document.body.classList.toggle('reading', tabs.some((b) => b.getAttribute('aria-expanded') === 'true')); }; for (const b of tabs) b.onclick = () => openPanel(b.dataset.p!);
+function pick(id: HeroId) { heroId = id; hero = stage.cast[id]; if (started) stage.show(false, id); keep.setItem('kd.hero', id); $('#who b').textContent = HEROES[id].name; $('#who span').textContent = HEROES[id].perk; void handsOf(id); if (net.room) tellMe(); }
+{ const box = $('#load'), l = guns.map((g, i) => [g, i] as const).filter(([g]) => KITS[g.id]), show = () => { for (const b of box.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.g === gun.id)); $('#loadout b').textContent = gun.label; $('#loadout span').textContent = KITS[gun.id]!.note; }; for (const [g, i] of l) { const b = document.createElement('button'); b.type = 'button'; b.dataset.g = g.id; b.setAttribute('aria-label', g.label); b.innerHTML = `<img alt="" src="${pictures[i].url}" style="width:${Math.round(34 + pictures[i].w * 0.1)}px">`; b.onclick = () => { if (started) return; gun = g; for (const q of guns) q.model.visible = q === g; keep.setItem('kd.gun', g.id); show(); }; box.append(b); } show(); }
+const tune = $<HTMLInputElement>('#mus'), setTune = () => { sound.tuneVolume = +tune.value / 100; $('#musv').textContent = tune.value + '%'; }; tune.value = store('mus', '80'); setTune(); tune.oninput = () => { setTune(); keep.setItem('kd.mus', tune.value); };
 const turn = (d: number) => pick(IDS[(IDS.indexOf(heroId) + d + IDS.length) % IDS.length]); { const [a, b] = document.querySelectorAll<HTMLButtonElement>('#who button'); a.onclick = () => turn(-1); b.onclick = () => turn(1); }
 menu.addEventListener('pointerdown', (e) => { if (started || e.target !== menu) return; openPanel(null); const id = stage.under(e.clientX, camera); if (id) pick(id); });
 addEventListener('keydown', (e) => { if (started || (e.target as HTMLElement).tagName === 'INPUT') return; if (e.code === 'ArrowLeft') turn(-1); if (e.code === 'ArrowRight') turn(1); });
 /** Leave the menu; the others stay behind. */
 function enter() { running = started = true; world.weather.start(net.room ? net.room.seed : Math.floor(Math.random() * 1e9)); if (mode !== 'stress') { const k = KITS[gun.id]!; for (const g of guns) g.owned = g === gun; Object.assign(arsenal.bag, k.bag); arsenal.count.medkit = k.medkit; arsenal.count.frag = k.frag; mission.step(0.3, 0, P.pos); const a = mission.ahead(P.pos); P.yaw = Math.atan2(-(a.x - P.pos.x), -(a.z - P.pos.z)); } sound.music('calm'); if (mode === 'stress') { arsenal.endless = true; for (const g of guns) g.owned = true; (Object.keys(MELEE) as MeleeId[]).forEach((k) => arsenal.owned.add(k)); } openPanel(null); stage.show(false, heroId); document.body.classList.remove('pick', 'held'); menu.style.display = 'none'; }
 // ---------- the room, before the match ----------
-const nameEl = $<HTMLInputElement>('#name'), codeEl = $<HTMLInputElement>('#code'); nameEl.value = localStorage.getItem('kd.name') ?? ''; const goRoom = (r: string) => { localStorage.setItem('kd.name', nameEl.value.trim()); location.search = '?room=' + r; };
-$('#mk').onclick = () => goRoom('new'); $('#qk').onclick = () => goRoom('quick'); $('#jn').onclick = () => { const c = codeEl.value.trim().toUpperCase(); if (/^[A-Z]{4}$/.test(c)) goRoom(c); else { $('#party-note').textContent = 'รหัสห้องมีตัวอักษร 4 ตัว'; codeEl.focus(); } }; codeEl.onkeydown = (e) => { if (e.key === 'Enter') $('#jn').click(); }; nameEl.onchange = () => { localStorage.setItem('kd.name', nameEl.value.trim()); tellMe(); };
-let ready = false; const tellMe = () => { if (net.room && !net.live) net.send({ t: 'me', hero: heroId, name: nameEl.value.trim(), ready }); };
+const nameEl = $<HTMLInputElement>('#name'), codeEl = $<HTMLInputElement>('#code'); nameEl.value = keep.getItem('kd.name') ?? ''; const goRoom = (r: string) => { keep.setItem('kd.name', nameEl.value.trim()); location.search = '?room=' + r; };
+$('#mk').onclick = () => goRoom('new'); $('#qk').onclick = () => goRoom('quick'); $('#jn').onclick = () => { const c = codeEl.value.trim().toUpperCase(); if (/^[A-Z]{4}$/.test(c)) goRoom(c); else { $('#party-note').textContent = 'รหัสห้องมีตัวอักษร 4 ตัว'; codeEl.focus(); } }; codeEl.onkeydown = (e) => { if (e.key === 'Enter') $('#jn').click(); }; nameEl.onchange = () => { keep.setItem('kd.name', nameEl.value.trim()); tellMe(); };
+let ready = false; const tellMe = () => { if (net.room && !net.live) net.send({ t: 'me', hero: heroId, name: nameEl.value.trim(), ready, loaded: !go.disabled }); };
 function drawParty() {
-  const q = net.room, box = $('#party'); if (!q || started) { if (!started) box.hidden = true; return; } box.hidden = false; stage.title = false; $('#party-code').textContent = q.code; const l = $('#party-list'); l.textContent = ''; for (const s of q.seats) { const e = document.createElement('li'); e.className = s.away ? 'away' : ''; const b = document.createElement('b'), i = document.createElement('span'); b.textContent = s.name; i.textContent = `${HEROES[s.hero as HeroId]?.name ?? ''}${s.id === q.leader ? '  หัวหน้าห้อง' : s.ready ? '  พร้อม' : ''}`; e.append(b, i); l.append(e); }
+  const q = net.room, box = $('#party'); if (!q || started) { if (!started) box.hidden = true; return; } if (naka) { stage.title = innerWidth >= 1000 && innerHeight >= 600; drawWait(q, net.me); $('#lead').textContent = ''; if (!go.disabled) go.textContent = ready ? 'รอเพื่อน' : 'พร้อม'; go.classList.toggle('set', ready); return; } box.hidden = false; stage.title = false; $('#party-code').textContent = q.code; const l = $('#party-list'); l.textContent = ''; for (const s of q.seats) { const e = document.createElement('li'); e.className = s.away ? 'away' : ''; const b = document.createElement('b'), i = document.createElement('span'); b.textContent = s.name; i.textContent = `${HEROES[s.hero as HeroId]?.name ?? ''}${s.id === q.leader ? '  หัวหน้าห้อง' : s.ready ? '  พร้อม' : ''}`; e.append(b, i); l.append(e); }
   const n = q.seats.length; $('#party-hard').textContent = n < 2 ? 'ส่งรหัสหรือลิงก์ให้เพื่อน เล่นได้สูงสุด 8 คน' : `${n} คน ซอมบี้แห่มาเร็วขึ้น ${25 * (n - 1)}% อีเวนต์ถี่ขึ้น ${28 * (n - 1)}%`; go.textContent = net.live ? 'กลับเข้าเกม' : net.leads ? 'เริ่มเกม' : ready ? 'รอหัวหน้าห้อง' : 'พร้อม'; $('#lead').textContent = '';
 }
-$('#copy').onclick = () => { void navigator.clipboard?.writeText(`${location.origin}${location.pathname}?room=${net.room?.code ?? ''}`).then(() => { $('#copy').textContent = 'คัดลอกแล้ว'; setTimeout(() => ($('#copy').textContent = 'คัดลอกลิงก์'), 1500); }); }; $('#quit').onclick = () => { net.leave(); location.href = location.pathname; };
+$('#copy').onclick = () => { void navigator.clipboard?.writeText(`${location.origin}${location.pathname}?room=${net.room?.code ?? ''}`).then(() => { $('#copy').textContent = 'คัดลอกแล้ว'; setTimeout(() => ($('#copy').textContent = 'คัดลอกลิงก์'), 1500); }); }; let sure = 0; $('#quit').onclick = $('#out').onclick = () => { if (net.live && !won && performance.now() - sure > 4000) { sure = performance.now(); $('#lead').textContent = 'ออกตอนนี้จะได้อันดับท้ายสุด กดออกอีกครั้งเพื่อยืนยัน'; return; } net.leave(); if (naka) { running = false; sound.mute(true); goBack(); } else location.href = location.pathname; };
 if (net.lost) $('#lead').textContent = net.lost + ' เล่นคนเดียวหรือเข้าห้องอื่นได้'; else if (net.room?.started) $('#lead').textContent = 'เกมกำลังเล่นอยู่ กดเพื่อกลับเข้าไป';
 go.onclick = () => {
-  if (won) { if (net.room) { net.leave(); location.href = location.pathname; } else location.reload(); return; } sound.unlock(); sound.mute(false);
+  if (won) { if (naka) { goBack(); return; } if (net.room) { net.leave(); location.href = location.pathname; } else location.reload(); return; } sound.unlock(); sound.mute(false);
   if (frozen) { frozen = false; document.body.classList.remove('held'); menu.style.display = 'none'; if (!touch) renderer.domElement.requestPointerLock()?.catch?.(() => {}); return; }
-  if (net.room && !started) { if (net.live) { begin(); return; } if (net.leads) net.send({ t: 'start' }); else { ready = !ready; tellMe(); } if (touch) void document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {}); return; } enter(); if (!touch) renderer.domElement.requestPointerLock()?.catch?.(() => {}); else void document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).then(() => (window.screen.orientation as unknown as { lock?: (o: string) => Promise<void> }).lock?.('landscape')).catch(() => {}); };
+  if (net.room && !started) { if (net.live) { begin(); return; } if (net.leads && !naka) net.send({ t: 'start' }); else { ready = !ready; tellMe(); } if (touch) void document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {}); return; } enter(); if (!touch) renderer.domElement.requestPointerLock()?.catch?.(() => {}); else void document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).then(() => (window.screen.orientation as unknown as { lock?: (o: string) => Promise<void> }).lock?.('landscape')).catch(() => {}); };
 function pause() { if (net.live && !won) { frozen = true; trigger = ads = false; keys.clear(); stick.x = stick.y = 0; document.body.classList.add('held'); menu.style.display = ''; $('#lead').textContent = `เกมยังเดินอยู่ เพื่อนรออยู่ ภารกิจ ${Math.min(5, mission.stage + 1)} จาก 5`; go.textContent = 'กลับเข้าเกม'; return; } running = false; trigger = false; keys.clear(); sound.mute(true); document.body.classList.add('held'); menu.style.display = ''; $('#lead').textContent = `หยุดอยู่ที่ภารกิจ ${Math.min(5, mission.stage + 1)} จาก 5 ฆ่าไป ${kills} ตัว มีเงิน ฿${money.toLocaleString()}`; go.textContent = 'เล่นต่อ'; }
-/** Who did what, best first. */
-function scores() { const l = [{ name: (net.seat(net.me)?.name ?? '') + ' (คุณ)', kills, money }, ...[...mates.values()].map((m) => ({ name: m.name, kills: m.kills, money: m.money }))].sort((a, b) => b.money - a.money); const e = $('#party-list'); e.textContent = ''; $('#party').hidden = false; $('#party').classList.add('over'); for (const q of l) { const i = document.createElement('li'), b = document.createElement('b'), s = document.createElement('span'); b.textContent = q.name; s.textContent = `฿${q.money.toLocaleString()}  ฆ่า ${q.kills}`; i.append(b, s); e.append(i); } }
-function finish() { if (net.live) setTimeout(scores, 700); running = false; document.exitPointerLock?.(); document.body.classList.add('held'); menu.style.display = ''; $('#lead').textContent = `รอดแล้ว ฆ่าไป ${kills} ตัว ได้เงิน ฿${money.toLocaleString()} ฆ่าต่อเนื่องสูงสุด ${bestCombo} ระเบิดแกน ${pops} ลูก`; go.textContent = net.room ? 'กลับหน้าแรก' : 'เล่นใหม่'; }
+/** The server's table, best first. */
+function scores(l: Line[]) { const e = $('#party-list'); e.textContent = ''; $('#party').hidden = false; $('#party').classList.add('over'); for (const q of l) { const i = document.createElement('li'), k = document.createElement('i'), b = document.createElement('b'), s = document.createElement('span'); i.className = q.id === net.me ? 'me' : q.left ? 'away' : ''; k.textContent = String(q.rank); b.textContent = q.name; s.textContent = `${q.points.toLocaleString()} แต้ม  ฆ่า ${q.kills}${q.left ? '  ออกก่อนจบ' : ''}`; i.append(k, b, s); e.append(i); } }
+const ENDS = { escaped: 'ขึ้นรถไฟทันแล้ว', time: 'หมดเวลา ฟ้าสว่างแล้ว', empty: 'จบแมตช์แล้ว' };
+/** Alone the train ends it; together the server does, and its table is the one that counts. */
+function finish() {
+  const r = net.end; won = true; running = frozen = false; trigger = false; document.exitPointerLock?.(); document.body.classList.add('held', 'done'); menu.style.display = ''; openPanel(null);
+  if (r) { const me = r.l.find((p) => p.id === net.me); scores(r.l); $('#lead').textContent = `${ENDS[r.why] ?? ENDS.empty}${me ? ` คุณได้ที่ ${me.rank} จาก ${r.l.length}` : ''}`; go.textContent = naka ? 'กลับห้อง' : 'กลับหน้าแรก'; toPlatform({ type: 'ended', won: me?.rank === 1 }); return; }
+  $('#lead').textContent = `รอดแล้ว ฆ่าไป ${kills} ตัว ได้เงิน ฿${money.toLocaleString()} ฆ่าต่อเนื่องสูงสุด ${bestCombo} ระเบิดแกน ${pops} ลูก`; go.textContent = 'เล่นใหม่';
+}
 
 // ---------- loop ----------
 const el = { hurt: $('#hurt'), prompt: $('#prompt'), hit: $('#hitm') }, screen = new Hud(world, mission, guns, pictures);
@@ -827,8 +844,10 @@ function warm(root: THREE.Object3D[]) {
 }
 // The rarer types stream in while the menu is open.
 for (const k of SKINS) if (!model.has(k)) void model.loadKind(k).then((l) => { l.forEach((m) => scene.add(m)); warm(l); });
-go.disabled = false; go.textContent = net.room?.started ? 'กลับเข้าเกม' : 'เริ่มเล่น'; pick(heroId); seats();
+go.disabled = false; go.textContent = net.room?.started ? 'กลับเข้าเกม' : 'เริ่มเล่น'; pick(heroId); seats(); tellMe();
+if (naka) { addEventListener('resize', () => !started && drawParty()); net.changed = () => { if (net.lost && !won) { if (started) { running = false; sound.mute(true); } stop(net.lost); return; } seats(); }; if (net.end) { started = true; stage.show(false, heroId); document.body.classList.remove('pick'); finish(); } else if (net.live) begin(); }
+else void fetch('health').then((r) => r.json()).then((h) => { if (h.platform === 'naka') $('nav [data-p=p-party]').hidden = true; }).catch(() => {}); // on a platform server rooms come from the platform only
 // Test hooks: drive the simulation without a visible window.
-Object.assign(window, { kd: { P, zs, world, model, renderer, scene, camera, torch, composer, bloom, stats, tick, render, spawn, fire, swap: (i: number) => { guns[(i + guns.length) % guns.length].owned = true; if (wield) arm(false); swap(i); }, strike, toss, patch, arm, wielding: () => wield, grab, arsenal, swing, thrown, pyres, burning, ignite, guns, shells, fx, sound, view, bodies, lens, duck, reload, shockWater, explode, cast, damage, get reloading() { return reloading; }, aim(v: boolean) { ads = v; }, trigger(v: boolean) { trigger = v; }, keys, mission, get stage() { return mission.stage; }, stir, ghost, event, lit: () => flashTex.visible, ally, drop: drop_, moved, net, mates, foes, crowd, act, begin, get frozen() { return frozen; }, get won() { return won; }, get frenzy() { return frenzy; }, get trance() { return trance; }, set evT(v: number) { evT = v; }, reborn, handsOf, pick, get dark() { return dark; }, set darkT(v: number) { darkT = v; }, set stage(v) { mission.stage = v; mission.sync(); }, get money() { return money; }, get kills() { return kills; }, get pops() { return pops; }, get hold() { return mission.hold; }, set hold(v) { mission.hold = v; }, interact, stageSet: stage, get hero() { return hero; }, get boss() { return boss; }, clouds, play: enter, pause, god(v = true) { god = v; }, setCap(n: number, m = mode) { cap = n; mode = m; } } });
+if (!naka || /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) Object.assign(window, { kd: { P, zs, world, model, renderer, scene, camera, torch, composer, bloom, stats, tick, render, spawn, fire, swap: (i: number) => { guns[(i + guns.length) % guns.length].owned = true; if (wield) arm(false); swap(i); }, strike, toss, patch, arm, wielding: () => wield, grab, arsenal, swing, thrown, pyres, burning, ignite, guns, shells, fx, sound, view, bodies, lens, duck, reload, shockWater, explode, cast, damage, get reloading() { return reloading; }, aim(v: boolean) { ads = v; }, trigger(v: boolean) { trigger = v; }, keys, mission, get stage() { return mission.stage; }, stir, ghost, event, lit: () => flashTex.visible, ally, drop: drop_, moved, net, mates, foes, crowd, act, begin, get frozen() { return frozen; }, get won() { return won; }, get frenzy() { return frenzy; }, get trance() { return trance; }, set evT(v: number) { evT = v; }, reborn, handsOf, pick, get dark() { return dark; }, set darkT(v: number) { darkT = v; }, set stage(v) { mission.stage = v; mission.sync(); }, get money() { return money; }, get kills() { return kills; }, get pops() { return pops; }, get hold() { return mission.hold; }, set hold(v) { mission.hold = v; }, interact, stageSet: stage, get hero() { return hero; }, get boss() { return boss; }, clouds, play: enter, pause, god(v = true) { god = v; }, setCap(n: number, m = mode) { cap = n; mode = m; } } });
 if (params.has('auto') && !net.room) enter();
 requestAnimationFrame(loop);

@@ -1,4 +1,5 @@
 // Where this round takes place: a different start, key, fuses, generator, fuse box and train door every time.
+import { keep } from './keep';
 // Every place in the lists was checked in the running game: on the floor, room to stand, and a way to walk there.
 import * as THREE from 'three';
 /** A shared match rolls the same places for everyone: the room's number feeds the dice. */
@@ -14,10 +15,10 @@ const PANEL: P[] = [[30, M, 8], [-86, M, 8], [-41, M, 0], [4, M, 0], [67, M, -4]
 const DOOR = [26, 26, 8, -14];
 export interface Spots { start: THREE.Vector3; office: THREE.Vector3; fuse: THREE.Vector3[]; generator: THREE.Vector3; panel: THREE.Vector3; train: THREE.Vector3; safe: THREE.Vector3 }
 export function roll(): Spots {
-  const last = shared ? [] : (() => { try { return JSON.parse(localStorage.getItem('kd.last') ?? '[]') as number[]; } catch { return []; } })(), used: number[] = [], v = (p: P) => new THREE.Vector3(...p), gap = (a: P, b: THREE.Vector3) => Math.hypot(a[0] - b.x, (a[1] - b.y) * 4, a[2] - b.z);
+  const last = shared ? [] : (() => { try { return JSON.parse(keep.getItem('kd.last') ?? '[]') as number[]; } catch { return []; } })(), used: number[] = [], v = (p: P) => new THREE.Vector3(...p), gap = (a: P, b: THREE.Vector3) => Math.hypot(a[0] - b.x, (a[1] - b.y) * 4, a[2] - b.z);
   /** Never the same as last round, and not on top of what is already placed. */
   const draw = (l: P[], n: number, far: [THREE.Vector3, number][]) => { let ok = l.filter((p, i) => i !== last[n] && far.every(([q, d]) => gap(p, q) > d)); if (!ok.length) ok = l; const p = ok[Math.floor(dice() * ok.length)]; used[n] = l.indexOf(p); return v(p); };
   const start = draw(START, 0, []), office = draw(KEY, 1, [[start, 24]]), fuse: THREE.Vector3[] = []; for (let i = 0; i < 3; i++) fuse.push(draw(FUSE, 2 + i, [[start, 20], [office, 16], ...fuse.map((f) => [f, 34] as [THREE.Vector3, number])]));
   const generator = draw(GEN, 5, [[start, 12], ...fuse.map((f) => [f, 9] as [THREE.Vector3, number])]), panel = draw(PANEL, 6, [[office, 10], [start, 8]]), train = new THREE.Vector3(DOOR[Math.floor(dice() * DOOR.length)], P1, -4.1);
-  if (!shared) try { localStorage.setItem('kd.last', JSON.stringify(used)); } catch { /* private window */ } return { start, office, fuse, generator, panel, train, safe: start.clone() };
+  if (!shared) try { keep.setItem('kd.last', JSON.stringify(used)); } catch { /* private window */ } return { start, office, fuse, generator, panel, train, safe: start.clone() };
 }

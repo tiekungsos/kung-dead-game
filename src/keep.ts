@@ -1,0 +1,4 @@
+// What the browser remembers. Inside somebody else's page a browser may refuse storage outright, and only asking for it
+// throws: then things are remembered until the tab closes, and the game runs all the same.
+const safe = (get: () => Storage) => { let s: Storage | null = null; try { s = get(); s.getItem('kd'); } catch { s = null; } const m = new Map<string, string>(); return { getItem: (k: string) => { try { return (s ? s.getItem(k) : m.get(k)) ?? null; } catch { return null; } }, setItem: (k: string, v: string) => { try { if (s) { s.setItem(k, v); return; } } catch { /* full or refused */ } m.set(k, v); }, removeItem: (k: string) => { m.delete(k); try { s?.removeItem(k); } catch { /* refused */ } } }; };
+export const keep = safe(() => localStorage), brief = safe(() => sessionStorage);

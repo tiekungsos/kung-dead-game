@@ -1,5 +1,5 @@
 {
-  "name": "krung-dead-prototype",
+  "name": "krung-dead",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,7 +9,9 @@
     "pack": "sh tools/pack.sh",
     "typecheck": "tsc --noEmit",
     "host": "vite build && node server/index.mjs",
-    "start": "node server/index.mjs"
+    "start": "node server/index.mjs",
+    "test": "node --test \"server/*.test.mjs\"",
+    "naka": "vite build && node tools/fake-naka.mjs"
   },
   "dependencies": {
     "three": "^0.188.0"
@@ -18,5 +20,8 @@
     "@types/three": "^0.188.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.5"
+  },
+  "engines": {
+    "node": ">=22.18"
   }
 }

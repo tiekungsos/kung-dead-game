@@ -1,12 +1,17 @@
 // The line to the room server. One player leads: their game runs the dead, the events and the mission, and everyone else
 // sees the same through snapshots. If the leader drops out the server names another, who carries on from the last snapshot.
-export interface Seat { id: number; name: string; hero: string; ready: boolean; away: boolean }
-export interface Room { code: string; open: boolean; seed: number; leader: number; started: boolean; seats: Seat[] }
+import { brief } from './keep';
+export interface Seat { id: number; name: string; hero: string; ready: boolean; away: boolean; loaded: boolean; came: boolean }
+export interface Room { code: string; open: boolean; seed: number; leader: number; started: boolean; over: boolean; platform: boolean; startsIn: number; seats: Seat[] }
+/** The server's own book-keeping: places by points, and at the end the whole table. */
+export interface Line { id: number; name: string; rank: number; points: number; kills: number; hunts: number; left: boolean }
+export interface Score { left: number; l: [id: number, rank: number, points: number, kills: number][] }
+export interface End { why: 'escaped' | 'time' | 'empty'; secs: number; l: Line[] }
 export type Msg = { t: string; from?: number; to?: number } & Record<string, unknown>;
 const KEY = (code: string) => 'kd.seat.' + code;
 
 export class Net {
-  me = 0; room: Room | null = null; ping = 0; lost = ''; private ws: WebSocket | null = null; private tries = 0; private closed = false; sent = 0; heard = 0;
+  me = 0; room: Room | null = null; ping = 0; lost = ''; private ws: WebSocket | null = null; private tries = 0; private closed = false; sent = 0; heard = 0; score: Score | null = null; end: End | null = null; private pass: { token?: string; session: string } | null = null;
   on: (m: Msg) => void = () => {}; bytes: (from: number, kind: number, d: DataView) => void = () => {}; changed: () => void = () => {};
   /** Playing with others, seated. */
   get live() { return this.room !== null && this.room.started; }
@@ -17,28 +22,30 @@ export class Net {
   seat(id: number) { return this.room?.seats.find((s) => s.id === id); }
 
   /** Sit down in a room: a code, a new one, or any that is waiting. Resolves once the room's seed is known. */
-  join(how: 'code' | 'new' | 'quick', code: string, name: string, hero: string): Promise<Room> {
+  join(how: 'code' | 'new' | 'quick' | 'naka', code: string, name: string, hero: string, pass = this.pass): Promise<Room> {
+    this.pass = pass; const seatOf = pass ? pass.session : code;
     return new Promise((ok, no) => {
       const url = new URL('ws', location.href.split(/[?#]/)[0]); url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'; const ws = (this.ws = new WebSocket(url)); ws.binaryType = 'arraybuffer'; let sat = false;
-      const kept = code && !/[?&]fresh/.test(location.search) && sessionStorage.getItem(KEY(code)); const slow = setTimeout(() => { if (!sat) { this.closed = true; ws.close(); no(new Error('เซิร์ฟเวอร์ห้องไม่ตอบ')); } }, 9000);
-      ws.onopen = () => { this.tries = 0; this.send({ t: 'join', how: kept ? 'back' : how, code, name, hero, key: kept || undefined }); };
+      const kept = seatOf && !/[?&]fresh/.test(location.search) && brief.getItem(KEY(seatOf)); const slow = setTimeout(() => { if (!sat) { this.closed = true; ws.close(); no(new Error('เซิร์ฟเวอร์ห้องไม่ตอบ')); } }, pass ? 20000 : 9000);
+      ws.onopen = () => { this.tries = 0; this.send({ t: 'join', how: pass ? 'naka' : kept ? 'back' : how, code, name, hero, key: kept || undefined, ...pass }); };
       ws.onmessage = (e) => {
         if (e.data instanceof ArrayBuffer) { this.heard += e.data.byteLength; const d = new DataView(e.data); this.bytes(d.getUint8(1), d.getUint8(0), d); return; }
         this.heard += (e.data as string).length; const m = JSON.parse(e.data as string) as Msg;
-        if (m.t === 'you') { this.me = m.id as number; sessionStorage.setItem(KEY(m.code as string), m.key as string); return; }
-        if (m.t === 'no') { this.lost = m.why as string; this.closed = true; sessionStorage.removeItem(KEY(code)); if (sat) this.changed(); else no(new Error(this.lost)); return; }
+        if (m.t === 'you') { this.me = m.id as number; brief.setItem(KEY(pass ? pass.session : (m.code as string)), m.key as string); if (pass) pass.token = undefined; return; }
+        if (m.t === 'no') { this.lost = m.why as string; this.closed = true; brief.removeItem(KEY(seatOf)); if (sat) this.changed(); else no(new Error(this.lost)); return; }
+        if (m.t === 'score') { this.score = m as unknown as Score; this.on(m); return; } if (m.t === 'end') { this.end = m as unknown as End; this.closed = true; this.on(m); return; }
         if (m.t === 'pong') { this.ping = performance.now() - (m.at as number); return; }
         if (m.t === 'room') { this.room = m as unknown as Room; if (!sat) { sat = true; clearTimeout(slow); ok(this.room); } this.changed(); return; }
         this.on(m);
       };
       ws.onclose = () => { clearTimeout(slow); if (this.closed) return; if (!sat && !this.room) { no(new Error('ต่อเซิร์ฟเวอร์ห้องไม่ได้')); return; } // a dropped line: try to get the seat back
-        if (this.tries++ > 14) { this.lost = 'หลุดจากห้อง'; this.changed(); return; } const c = this.room!.code; setTimeout(() => void this.join('code', c, '', hero).catch((e: Error) => { this.lost = e.message; this.changed(); }), 400 + this.tries * 350); };
+        if (this.tries++ > 14) { this.lost = 'หลุดจากห้อง'; this.changed(); return; } const c = this.room!.code; setTimeout(() => void this.join(this.pass ? 'naka' : 'code', c, '', hero).catch((e: Error) => { this.lost = e.message; this.changed(); }), 400 + this.tries * 350); };
     });
   }
   send(m: Msg) { if (this.ws?.readyState !== 1) return; const s = JSON.stringify(m); this.sent += s.length; this.ws.send(s); }
   raw(b: ArrayBuffer | Uint8Array) { if (this.ws?.readyState !== 1 || this.ws.bufferedAmount > 200000) return; this.sent += b.byteLength; this.ws.send(b as ArrayBuffer); }
   beat() { this.send({ t: 'ping', at: performance.now() }); }
-  leave() { this.closed = true; if (this.room) sessionStorage.removeItem(KEY(this.room.code)); this.send({ t: 'bye' }); this.ws?.close(); this.room = null; }
+  leave() { this.closed = true; if (this.room) brief.removeItem(KEY(this.pass ? this.pass.session : this.room.code)); this.send({ t: 'bye' }); this.ws?.close(); this.room = null; }
 }
 
 // ---------- snapshots ----------
