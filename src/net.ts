@@ -2,7 +2,7 @@
 // sees the same through snapshots. If the leader drops out the server names another, who carries on from the last snapshot.
 import { brief } from './keep';
 import { both, Sorry, why, type Both } from './lang';
-export interface Seat { id: number; name: string; hero: string; ready: boolean; away: boolean; loaded: boolean; came: boolean; vote: string }
+export interface Seat { id: number; name: string; hero: string; ready: boolean; away: boolean; loaded: boolean; came: boolean; vote: string; /** has voted, even if for a surprise */ picked: boolean; gun: string }
 export interface Room { code: string; open: boolean; seed: number; mode: string; leader: number; started: boolean; over: boolean; platform: boolean; startsIn: number; seats: Seat[] }
 /** The server's own book-keeping: places by points, and at the end the whole table. */
 export interface Line { id: number; name: string; rank: number; points: number; kills: number; hunts: number; left: boolean }

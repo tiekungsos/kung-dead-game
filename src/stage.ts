@@ -24,6 +24,7 @@ export const GLYPH: Record<string, () => THREE.Shape[]> = {
 
 export const IDS = Object.keys(HEROES) as HeroId[];
 const AT = new THREE.Vector3(-150, 0, 2);
+interface Acting { t: number; held: ReturnType<typeof copyOf> | null }
 
 /** How each of them passes the time, and how they answer when you point at them. */
 const WAIT: Record<HeroId, Still> = { rescue: 'm_folded', police: 'm_back', rider: 'm_pockets', auntie: 'm_akimbo' };
@@ -31,7 +32,7 @@ const GREET: Record<HeroId, { how: Still; last: number }> = { rescue: { how: 'm_
 
 export class Stage {
   readonly cast: Record<HeroId, Hero>; private sign = new THREE.Group(); private tubes: { m: THREE.MeshStandardMaterial; bad: number }[] = []; private step = new Map<HeroId, number>(); private look = new THREE.Vector3(); private v = new THREE.Vector3(); private still = new THREE.Vector3(); private legs: THREE.Object3D[] = []; private sway = 0;
-  constructor(scene: THREE.Scene, make: () => Hero) {
+  constructor(scene: THREE.Scene, private make: () => Hero) {
     this.cast = Object.fromEntries(IDS.map((id) => [id, make()])) as Record<HeroId, Hero>;
     const steel = new THREE.MeshStandardMaterial({ color: 0x23282a, metalness: 0.7, roughness: 0.55 });
     ['KRUNG', 'DEAD'].forEach((word, line) => [...word].forEach((ch, i) => {
@@ -48,22 +49,34 @@ export class Stage {
   }
   /** The big name gives way to the room list. */
   title = true;
-  show(v: boolean, only?: HeroId) { if (!v && this.held) { this.held.o.removeFromParent(); this.held = null; } this.sign.visible = v && this.title; for (const id of IDS) this.cast[id].root.visible = v || id === only; }
+  show(v: boolean, only?: HeroId) { if (!v) { for (const A of [...this.acting.values(), ...this.crew.values()]) { A.held?.o.removeFromParent(); A.held = null; } for (const c of this.crew.values()) c.hero.root.visible = false; } this.sign.visible = v && this.title; for (const id of IDS) this.cast[id].root.visible = v || id === only; }
+
+  /** Everybody in the room, as they have dressed themselves: who they chose to be and what they carry. */
+  crew = new Map<number, Acting & { hero: Hero; id: HeroId | ''; head: THREE.Vector3 }>();
+  squad(dt: number, cam: THREE.PerspectiveCamera, torch: THREE.SpotLight, seats: { id: number; hero: HeroId; gun: Gun; here: boolean }[], me: number, ground: (x: number, z: number) => number) {
+    this.show(true); this.sign.visible = false; for (const id of IDS) this.cast[id].root.visible = false; for (const [id, c] of this.crew) if (!seats.some((s) => s.id === id)) { c.hero.root.removeFromParent(); c.held?.o.removeFromParent(); this.crew.delete(id); }
+    const wide = innerWidth / innerHeight, tall = wide < 1, n = seats.length, row = tall ? (n > 4 ? Math.ceil(n / 2) : n) : n, step = tall ? 0.78 : n > 5 ? 0.82 : 0.98, half = Math.max(1.5, ((row - 1) * step) / 2 + 0.75); this.sway += dt; cam.fov = 40; const far = Math.max(tall ? 7.2 : 4.4, (half * (n > 4 ? 1.1 : 1)) / (Math.tan(0.349) * wide)); // step back until everyone is in the picture
+    cam.position.set(AT.x, 1.42 + Math.sin(this.sway * 0.31) * 0.02, AT.z + Math.sin(this.sway * 0.17) * 0.1); this.look.set(AT.x + far, tall ? -0.62 : 0.98, AT.z - (tall || n > 4 ? 0 : far * 0.17)); cam.lookAt(this.look); cam.updateProjectionMatrix(); cam.updateMatrixWorld(true); torch.position.set(AT.x - 0.4, 3.3, AT.z - 1.1); torch.target.position.set(AT.x + far, 1, AT.z); torch.intensity = 26 + far * 5;
+    seats.forEach((s, i) => {
+      let c = this.crew.get(s.id); if (!c) this.crew.set(s.id, (c = { t: 0, held: null, hero: this.make(), id: '', head: new THREE.Vector3() })); if (c.id !== s.hero) { c.id = s.hero; c.t = 0; void c.hero.use(s.hero); }
+      const back = i >= row ? 1 : 0, k = i - back * row, m = back ? n - row : row, x = AT.x + far + back * 1.15 - (s.id === me ? 0.28 : 0) + Math.abs(k - (m - 1) / 2) * 0.1, z = AT.z + (k - (m - 1) / 2) * step + back * step * 0.5; this.v.set(x, ground(x, z), z); c.hero.root.visible = s.here && c.hero.ready; if (c.held && !s.here) c.held.o.visible = false; if (s.here) this.act(c.hero, s.hero, true, dt * (0.92 + (s.id % 5) * 0.05), Math.atan2(cam.position.x - x, cam.position.z - z) + Math.PI, cam.position, s.gun, c); c.head.set(x, this.v.y + 1.77 * (c.hero.size || 1), z);
+    });
+  }
 
   frame(dt: number, time: number, cam: THREE.PerspectiveCamera, torch: THREE.SpotLight, pick: HeroId, ground: (x: number, z: number) => number, gun: Gun) {
     this.show(true); const tall = innerWidth < innerHeight, short = innerHeight < 500, k = tall ? 2.35 : 3.5; this.sway += dt;
     const wide = innerWidth / innerHeight; cam.fov = tall ? 52 : wide < 1.72 ? 2 * Math.atan(0.73 / wide) * 57.3 : 46; /* a squarer frame sees as far to the sides, so nobody is cut off */ cam.position.set(AT.x + (tall ? -1.6 : 0), 1.32 + Math.sin(this.sway * 0.31) * 0.03, AT.z + Math.sin(this.sway * 0.17) * 0.16); this.look.set(AT.x + 20, tall ? 1.5 : short ? 1.7 : 2.5, AT.z + (tall ? 0.6 : 0)); cam.lookAt(this.look); cam.updateProjectionMatrix(); cam.updateMatrixWorld(true);
     this.sign.scale.setScalar(k); this.sign.position.set(AT.x + 17, tall ? 2.3 : 0.12, tall ? AT.z - 3.25 : AT.z - 9.6);
     for (const t of this.tubes) { const n = Math.sin(time * 23) + Math.sin(time * 41.3) + Math.sin(time * 7.1), on = t.bad === 1 ? (n > 0.9 ? 1 : 0.06) : t.bad ? (n > 2.2 ? 0.35 : 1) : 1; t.m.emissiveIntensity += (on * 0.5 - t.m.emissiveIntensity) * Math.min(1, dt * 40); }
-    IDS.forEach((id, i) => { const h = this.cast[id], s = (this.step.get(id) ?? 0) + ((id === pick ? 1 : 0) - (this.step.get(id) ?? 0)) * Math.min(1, dt * 5); this.step.set(id, s); const j = i - 1.5, far = (tall ? 5.4 : 5.1) + Math.abs(j) * 0.18, near = 1 - (s * 0.75) / far, x = AT.x + far * near, z = AT.z + (tall ? j * 0.8 + 0.15 : 1.72 + j * 0.8) * near; this.v.set(x, ground(x, z), z); this.act(h, id, id === pick, dt * (0.9 + i * 0.07), Math.atan2(cam.position.x - x, cam.position.z - z) + Math.PI, cam.position, gun); });
+    IDS.forEach((id, i) => { const h = this.cast[id], s = (this.step.get(id) ?? 0) + ((id === pick ? 1 : 0) - (this.step.get(id) ?? 0)) * Math.min(1, dt * 5); this.step.set(id, s); const j = i - 1.5, far = (tall ? 5.4 : 5.1) + Math.abs(j) * 0.18, near = 1 - (s * 0.75) / far, x = AT.x + far * near, z = AT.z + (tall ? j * 0.8 + 0.15 : 1.72 + j * 0.8) * near; this.v.set(x, ground(x, z), z); this.act(h, id, id === pick, dt * (0.9 + i * 0.07), Math.atan2(cam.position.x - x, cam.position.z - z) + Math.PI, cam.position, gun, this.acting.get(id) ?? this.acting.set(id, { t: 0, held: null }).get(id)!); });
     const c = this.cast[pick].root.position; torch.position.set(cam.position.x + 0.6, 2.7, cam.position.z + (tall ? 1.6 : 0.2)); torch.target.position.set(c.x, 1.15, c.z); torch.intensity = 25;
   }
-  private since = new Map<HeroId, number>(); private held: ReturnType<typeof copyOf> | null = null; private f = new THREE.Vector3(); private r = new THREE.Vector3(); private q = new THREE.Vector3(); private H = new THREE.Matrix4(); private G = new THREE.Matrix4();
+  private acting = new Map<HeroId, Acting>(); private f = new THREE.Vector3(); private r = new THREE.Vector3(); private q = new THREE.Vector3(); private H = new THREE.Matrix4(); private G = new THREE.Matrix4();
   /** Everybody waits in their own way. The one you choose answers with a movement recorded from a real person, then brings up the weapon you picked. */
-  private act(h: Hero, id: HeroId, on: boolean, dt: number, yaw: number, eye: THREE.Vector3, gun: Gun) {
-    if (!h.ready) return; const t = on ? (this.since.get(id) ?? 0) + dt : 0, g = GREET[id]; this.since.set(id, t); if (on && t <= dt) { h.cue(g.how); if (this.held) this.held.o.visible = false; }
+  private act(h: Hero, id: HeroId, on: boolean, dt: number, yaw: number, eye: THREE.Vector3, gun: Gun, A: Acting) {
+    if (!h.ready) return; const t = on ? A.t + dt : 0, g = GREET[id]; A.t = t; if (A.held && (!on || t <= dt)) A.held.o.visible = false; if (on && t <= dt) h.cue(g.how);
     if (!on || t < g.last) { h.stand(dt, this.v, yaw, on ? g.how : WAIT[id], eye); h.settle(on ? 'greet' : 'wait', dt, on ? 0.7 : 0.9); return; }
-    if (this.held?.id !== gun.id) { this.held?.o.removeFromParent(); this.held = copyOf(gun); h.root.parent!.add(this.held.o); } const w = this.held!, o = w.o;
+    if (A.held?.id !== gun.id) { A.held?.o.removeFromParent(); A.held = copyOf(gun); h.root.parent!.add(A.held.o); } const w = A.held!, o = w.o;
     h.pose(dt, this.v, yaw, 0, this.still, 0, 0, 0, { gun: gun.id, calm: 1, up: 0 }); this.f.set(-Math.sin(yaw), 0, -Math.cos(yaw)); this.r.set(Math.cos(yaw), 0, -Math.sin(yaw)); const short = gun.id === 'pistol', T = h.root.position; // carried across the body: the grip by the ribs, the muzzle down and to the left, the stock clear of the shoulder
     // a pistol hangs in one hand beside the thigh, the other arm at rest
     o.rotation.set(short ? -1.28 : -0.5, yaw + (short ? 0.12 : 0.85), 0, 'YXZ'); o.position.set(0, 0, 0); o.updateMatrixWorld(true); w.grip.getWorldPosition(this.q); const tall = h.size; o.position.copy(T).addScaledVector(this.r, short ? 0.245 : 0.12).addScaledVector(this.f, short ? 0.1 : 0.27).sub(this.q); o.position.y += (short ? 0.8 : 1.12) * tall; if (short) h.relax(); h.grasp(o, gun.id, w.grip, w.fore, null, true);

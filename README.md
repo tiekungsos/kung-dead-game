@@ -81,7 +81,7 @@
     npm run naka       เปิด NAKALITE จำลองที่ http://localhost:5190 กับ game server ที่พอร์ต 4180 เลือกจำนวนคนแล้วเล่นในกรอบเหมือนของจริง
     npm test           ตรวจกติกา server: token ปลอม, คนนอก, เริ่มเอง, เปิดลิงก์ซ้ำ, ออกกลางเกม, ส่งผลครั้งเดียว, platform ล่มตอนจบ
 
-เล่นแล้วต่างจากโหมดปกติ: เข้าได้เฉพาะลิงก์จาก platform, ไม่มีรหัสห้อง/ปุ่มเริ่ม/เล่นอีกรอบ, เริ่มเองเมื่อทุกคนกดพร้อมหรือครบ 30 วินาที, แมตช์ละไม่เกิน 5 นาที
+เล่นแล้วต่างจากโหมดปกติ: เข้าได้เฉพาะลิงก์จาก platform, ไม่มีรหัสห้อง/ปุ่มเริ่ม/เล่นอีกรอบ, เริ่มเองเมื่อทุกคนกดพร้อมหรือครบ 60 วินาที, แมตช์ละไม่เกิน 5 นาที
 
 ขึ้น Render: Build `npm install --include=dev && npm run build`, Start `npm start`, Region Singapore, แผน Starter ขึ้นไป Health Check Path `/healthz` แล้วตั้งค่าตาม `.env.example` (`PLATFORM=naka`, `NAKA_API_URL`, `NAKA_SERVER_KEY`, `TRUST_PROXY=1`, `NAKA_PENDING_FILE` ชี้ไปที่ persistent disk) ห้ามใส่ key ลงใน repo
 

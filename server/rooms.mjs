@@ -9,8 +9,8 @@ import { Referee } from './referee.mjs'; import { isMode, tally } from './modes.
 
 export const SEATS = 8;
 /** Seconds. `load` is for people whose page is still fetching the city; `ready` for people who do not press the button. */
-export const WAIT = { arrive: 90, ready: 30, load: 150, back: 45, empty: 30, lobby: 12, after: 90 };
-const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ', BIGGEST = 64 * 1024, HEROES = ['rescue', 'police', 'rider', 'auntie'];
+export const WAIT = { arrive: 90, ready: 60, load: 150, back: 45, empty: 30, lobby: 12, after: 90 };
+const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ', BIGGEST = 64 * 1024, HEROES = ['rescue', 'police', 'rider', 'auntie'], GUNS = ['pistol', 'smg', 'rifle', 'shotgun'];
 /** @type {Map<string, Room>} casual rooms by code, platform matches by '#' + session id: the two can never be mixed up. */
 const rooms = new Map();
 /** Set by attach() when this server belongs to the platform. */
@@ -33,7 +33,7 @@ class Room {
   /** Those who count: in a platform match everybody on the list, until they walk out. */
   get here() { return [...this.seats.values()].filter((s) => !s.left && (s.came || !this.started)); }
   startsIn() { if (!this.session || this.started || !this.full) return -1; return Math.max(0, Math.ceil(WAIT.ready - (Date.now() - this.full) / 1000)); }
-  info() { return { t: 'room', code: this.session ? '' : this.id, platform: !!this.session, open: this.open, seed: this.seed, mode: this.mode, leader: this.leader, started: this.started, over: this.over, startsIn: this.startsIn(), seats: this.here.map((s) => ({ id: s.id, name: s.name, hero: s.hero, ready: s.ready, vote: s.vote ?? '', loaded: !!s.loaded, came: s.came !== false, away: !s.sock })) }; }
+  info() { return { t: 'room', code: this.session ? '' : this.id, platform: !!this.session, open: this.open, seed: this.seed, mode: this.mode, leader: this.leader, started: this.started, over: this.over, startsIn: this.startsIn(), seats: this.here.map((s) => ({ id: s.id, name: s.name, hero: s.hero, ready: s.ready, vote: s.vote ?? '', picked: !!s.picked, gun: s.gun ?? 'rifle', loaded: !!s.loaded, came: s.came !== false, away: !s.sock })) }; }
   say(m, but = 0) { const s = JSON.stringify(m); for (const p of this.seats.values()) if (p.id !== but && p.sock) send(p.sock, s); }
   tell() { this.say(this.info()); }
   lead() { if (!this.seats.get(this.leader)?.sock) { const l = [...this.seats.values()].filter((s) => s.sock), next = l.find((s) => s.loaded) ?? l[0]; this.leader = next ? next.id : 0; } }
@@ -111,7 +111,7 @@ function hear(sock, data, binary) {
   let m; try { m = JSON.parse(data.toString()); } catch { return; } if (!m || typeof m !== 'object' || typeof m.t !== 'string') return;
   if (!room) { if (m.t === 'join') join(sock, m); return; } if (seat.sock !== sock) return;
   if (m.t === 'ping') return send(sock, JSON.stringify({ t: 'pong', at: m.at }));
-  if (m.t === 'me') { if (HEROES.includes(m.hero)) seat.hero = m.hero; if (m.name && !room.session) seat.name = clean(m.name) || seat.name; seat.ready = !!m.ready; if (isMode(m.vote) || m.vote === '') seat.vote = m.vote; seat.loaded = !!m.loaded || seat.loaded; return room.tell(); }
+  if (m.t === 'me') { if (HEROES.includes(m.hero)) seat.hero = m.hero; if (GUNS.includes(m.gun)) seat.gun = m.gun; seat.picked = !!m.picked; if (m.name && !room.session) seat.name = clean(m.name) || seat.name; seat.ready = !!m.ready; if (isMode(m.vote) || m.vote === '') seat.vote = m.vote; seat.loaded = !!m.loaded || seat.loaded; return room.tell(); }
   if (m.t === 'start') { if (!room.session && room.leader === seat.id) room.start(); return; }
   if (m.t === 'bye') { leave(sock, true); return sock.destroy(); } if (!room.started) return;
   // everything else belongs to the game: `to` one seat, or everybody else; world news only from the leader
