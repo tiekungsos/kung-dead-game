@@ -57,7 +57,7 @@ export class Arsenal {
   }
   /** Draw only what is close; fresh drops first. */
   update(eye: THREE.Vector3, far: number, time = 0) {
-    this.marks.begin(time, far); for (const q of this.items) if (!q.gone && Math.abs(q.y - eye.y) < 4 && Math.hypot(q.x - eye.x, q.z - eye.z) < far && !(q.kind in MELEE && this.owned.has(q.kind as MeleeId))) this.marks.add(markOf(q.kind), q.x, q.y + 0.06, q.z); this.marks.end();
+    this.marks.begin(time, far); for (const q of this.items) if (!q.gone && q.y - eye.y < 0.9 && eye.y - q.y < 3.1 && Math.hypot(q.x - eye.x, q.z - eye.z) < far && !(q.kind in MELEE && this.owned.has(q.kind as MeleeId))) this.marks.add(markOf(q.kind), q.x, q.y + 0.06, q.z); this.marks.end();
     if (!this.dirty && this.at.distanceTo(eye) < 3) return; this.at.copy(eye); this.dirty = false; const n = new Map<Thing, number>(); for (const q of this.items) { const near = !q.gone && Math.abs(q.y - eye.y) < 9 && Math.hypot(q.x - eye.x, q.z - eye.z) < far; if (q.obj) { q.obj.visible = near; continue; } if (!near) continue; const im = this.inst.get(q.kind as Thing)!, k = n.get(q.kind as Thing) ?? 0; if (k >= 40) continue; im.setMatrixAt(k, q.m); n.set(q.kind as Thing, k + 1); }
     for (const [t, im] of this.inst) { im.count = n.get(t) ?? 0; im.visible = im.count > 0; im.instanceMatrix.needsUpdate = true; }
   }

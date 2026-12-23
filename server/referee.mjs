@@ -11,7 +11,7 @@ const HEAD = 1.5, ELITE = 1500, KNEEL = 300, num = (v) => (Number.isFinite(v) ? 
 
 export class Referee {
   constructor({ now = () => Date.now(), seats, mode = 'escape' }) { this.now = now; this.mode = mode; this.secs = MODES[mode].secs; this.startedAt = this.ticked = now(); this.endedAt = 0; this.why = ''; this.dead = new Map(); this.stage = 0; this.stageAt = this.startedAt; this.refused = {}; this.born = 0; this.fuses = null; this.zone = null; this.zones = 0; this.crates = new Map(); this.made = 0; this.bosses = 0; this.players = new Map(); for (const id of seats) this.add(id); }
-  add(id) { if (!this.players.has(id)) this.players.set(id, { id, points: 0, kills: 0, hunts: 0, x: 0, y: 0, z: 0, down: false, seen: 0, did: -1e12, bucket: LIMIT.burst, at: this.now(), left: 0 }); }
+  add(id) { if (!this.players.has(id)) this.players.set(id, { id, points: 0, kills: 0, hunts: 0, x: 0, y: 0, z: 0, down: false, seen: 0, did: -1e12, bucket: LIMIT.burst, at: this.now(), left: 0, falls: 0, outAt: 0 }); }
   no(why) { this.refused[why] = (this.refused[why] ?? 0) + 1; return false; }
   get over() { return this.endedAt > 0; }
   seconds() { return ((this.endedAt || this.now()) - this.startedAt) / 1000; }
@@ -26,7 +26,9 @@ export class Referee {
   /** Anything that can hurt: a shot, a blow, a throw, a barrel, a switch. */
   act(id) { const p = this.players.get(id); if (p) p.did = this.now(); }
   /** Where a player says they are (their own snapshot). */
-  place(id, x, y, z, down = false) { const p = this.players.get(id); if (p && [x, y, z].every(Number.isFinite)) { p.x = x; p.y = y; p.z = z; p.down = down; p.seen = this.now(); } }
+  place(id, x, y, z, down = false) { const p = this.players.get(id); if (p && [x, y, z].every(Number.isFinite)) { p.x = x; p.y = y; p.z = z; if (down && !p.down && !p.outAt && ++p.falls >= RULES.lives) p.outAt = this.now(); p.down = down || p.outAt > 0; p.seen = this.now(); } }
+  /** How often this one may still get up again. */
+  lives(p) { return Math.max(0, RULES.lives - p.falls); }
   near(p, [x, y, z], r) { return p.seen > 0 && Math.hypot(p.x - x, p.z - z) < r && Math.abs(p.y - y) < 3.2; }
   /** New dead, announced by the leader before anyone can kill them. */
   arrive(l) { if (!Array.isArray(l)) return; for (const q of l.slice(0, 60)) { const id = q?.id | 0; if (id < 1 || id > 65535 || !Object.hasOwn(POINTS, q.kind)) continue; if (this.dead.has(id) && !this.dead.get(id).down) continue; if (this.born > 220 + this.seconds() * LIMIT.births) { this.no('births'); return; } this.born++; this.dead.set(id, { kind: q.kind, elite: !!q.name, x: num(q.x), z: num(q.z), down: 0, falls: 0 }); } if (this.dead.size > 4000) for (const [k, v] of this.dead) { if (v.down && this.now() - v.down > 30000) this.dead.delete(k); if (this.dead.size < 3000) break; } }
@@ -56,10 +58,11 @@ export class Referee {
   tick() {
     if (this.over) return true; const t = this.now(), dt = Math.min(2, (t - this.ticked) / 1000); this.ticked = t;
     if (this.zone) for (const p of this.players.values()) { p.in = !p.left && !p.down && t - p.seen < 3000 && this.near(p, this.zone.p, RULES.zoneR + 0.5); if (p.in) p.points += RULES.zoneRate * dt; }
+    const on = [...this.players.values()].filter((p) => !p.left); if (on.length && on.every((p) => p.outAt && t - p.outAt > 2500)) this.finish('wiped'); // nobody is left to get up
     if (this.seconds() >= this.secs) this.finish('time'); return this.over;
   }
   finish(why) { if (this.over) return; this.endedAt = this.now(); this.why = why; }
-  score() { return { t: 'score', mode: this.mode, left: Math.max(0, Math.round(this.secs - this.seconds())), bosses: this.bosses, l: this.table().map((p) => [p.id, p.rank, p.points, p.kills]) }; }
+  score() { return { t: 'score', mode: this.mode, left: Math.max(0, Math.round(this.secs - this.seconds())), bosses: this.bosses, l: this.table().map((p) => [p.id, p.rank, p.points, p.kills, this.lives(this.players.get(p.id))]) }; }
 
   /** Most points first; equal points share a place (1, 2, 2, 4). Whoever walked out comes after everyone who stayed. */
   table() { const l = [...this.players.values()].map((p) => ({ ...p, points: Math.round(p.points) })), better = (a, b) => (!a.left !== !b.left ? !a.left : a.points > b.points); return l.map((p) => ({ id: p.id, rank: 1 + l.filter((q) => better(q, p)).length, points: p.points, kills: p.kills, hunts: p.hunts, left: !!p.left, playtimeSec: Math.max(0, Math.round(((p.left || this.endedAt || this.now()) - this.startedAt) / 1000)) })).sort((a, b) => a.rank - b.rank || a.id - b.id); }

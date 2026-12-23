@@ -6,8 +6,8 @@ export interface Seat { id: number; name: string; hero: string; ready: boolean; 
 export interface Room { code: string; open: boolean; seed: number; mode: string; leader: number; started: boolean; over: boolean; platform: boolean; startsIn: number; seats: Seat[] }
 /** The server's own book-keeping: places by points, and at the end the whole table. */
 export interface Line { id: number; name: string; rank: number; points: number; kills: number; hunts: number; left: boolean }
-export interface Score { left: number; bosses?: number; l: [id: number, rank: number, points: number, kills: number][] }
-export interface End { why: 'escaped' | 'cleared' | 'time' | 'empty'; mode: string; secs: number; l: Line[] }
+export interface Score { left: number; bosses?: number; l: [id: number, rank: number, points: number, kills: number, lives: number][] }
+export interface End { why: 'escaped' | 'cleared' | 'time' | 'empty' | 'wiped'; mode: string; secs: number; l: Line[] }
 export type Msg = { t: string; from?: number; to?: number } & Record<string, unknown>;
 const KEY = (code: string) => 'kd.seat.' + code;
 
