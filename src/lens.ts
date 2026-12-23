@@ -45,9 +45,13 @@ export class Lens {
             if(dot(R,up)>0.){ float t=.12+.03*j, hit=0.; vec2 hu=v; for(int i=0;i<26;i++){ vec3 q3=P+R*t; vec4 cp=proj*vec4(q3,1.); vec2 u=cp.xy/cp.w*.5+.5; if(u.x<0.||u.x>1.||u.y<0.||u.y>1.||q3.z>-.2) break; float dz=-q3.z-vz(u); if(dz>0.&&dz<.25+t*.22){ hit=1.; hu=u; break; } t*=1.2; t+=.03; }
               if(hit>.5){ vec2 ed=smoothstep(vec2(0.),vec2(.12),hu)*smoothstep(vec2(1.),vec2(.88),hu); float fr=.1+.9*pow(1.-max(dot(-ray,up),0.),3.2); vec3 rc=min(see(hu),vec3(5.)); c=mix(c,rc*.92,fr*m*ed.x*ed.y); } } } }
         { // walk into the picture: every lump takes light away from what is behind it and shows the light that falls on it
-          float far2=min(z/-ray.z,30.), T=1., j2=fract(j+floor(time*60.)*.618034); /* the steps fall elsewhere in every picture, and the eye makes one smooth cloud of them */ vec3 S=vec3(0.); for(int i=0;i<STEPS;i++){ float u0=float(i)/float(STEPS), u1=float(i+1)/float(STEPS), t0=far2*u0*sqrt(u0), t1=far2*u1*sqrt(u1), dt=t1-t0; vec3 p=ray*mix(t0,t1,j2); float q=hang((world*vec4(p,1.)).xyz)*smoothstep(.5,2.6,length(p)); vec3 li=sky*.95;
-            for(int k=0;k<6;k++){ if(lp[k].w<=0.) continue; vec3 d=p-lp[k].xyz; float l2=dot(d,d); if(l2>150.) continue; float dn=dot(d,-vec3(world[0].y,world[1].y,world[2].y))/sqrt(l2+.01); li+=lc[k]*lp[k].w*mix(.25,1.,smoothstep(.1,.85,dn))/(3.+l2)*.05*(1.-l2/150.); }
-            vec3 d=p-tp; float l=length(d), cone=smoothstep(.86,.985,dot(d/max(l,.01),td)); li+=vec3(.82,.92,1.)*cone*power*2.2/(1.+l*l*.1); vec3 e=p-fp; F+=q*dt/(.25+dot(e,e)*1.6); L+=cone*dt/(1.+l*l*.09); float o=1.-exp(-q*thick*dt); S+=T*o*li; T*=1.-o; }
+          float far2=min(z/-ray.z,30.), T=1., j2=fract(j+floor(time*60.)*.618034); /* the steps fall elsewhere in every picture, and the eye makes one smooth cloud of them */ vec3 S=vec3(0.); for(int i=0;i<STEPS;i++){ float u0=float(i)/float(STEPS), u1=float(i+1)/float(STEPS), t0=far2*u0*sqrt(u0), t1=far2*u1*sqrt(u1), dt=t1-t0; vec3 p=ray*mix(t0,t1,j2); float q=hang((world*vec4(p,1.)).xyz)*smoothstep(.5,2.6,length(p)); vec3 d=p-tp; float l=length(d), cone=smoothstep(.86,.985,dot(d/max(l,.01),td)); L+=cone*dt/(1.+l*l*.09); 
+#ifndef PLAIN3
+if(q<.0004) continue; // clear air: nothing to light
+#endif
+ vec3 li=sky*.95;
+            for(int k=0;k<6;k++){ if(lp[k].w<=0.) continue; vec3 e=p-lp[k].xyz; float l2=dot(e,e); if(l2>150.) continue; float dn=dot(e,-vec3(world[0].y,world[1].y,world[2].y))/sqrt(l2+.01); li+=lc[k]*lp[k].w*mix(.25,1.,smoothstep(.1,.85,dn))/(3.+l2)*.05*(1.-l2/150.); }
+            li+=vec3(.82,.92,1.)*cone*power*2.2/(1.+l*l*.1); vec3 e=p-fp; F+=q*dt/(.25+dot(e,e)*1.6); float o=1.-exp(-q*thick*dt); S+=T*o*li; T*=1.-o; }
           c=c*T+S; L*=.16; F=F*2.+.0; }
         // clear air: the distance goes grey-blue, and right round a lamp the damp glows a little
         { vec3 A=vec3(0.); float far1=min(z/-ray.z,60.); for(int i=0;i<6;i++){ if(lp[i].w<=0.) continue; vec3 q3=lp[i].xyz; float b=dot(ray,q3), cc=max(dot(q3,q3)-b*b,.25), s=1./sqrt(cc), l=s*(atan((far1-b)*s)+atan(b*s)); A+=lc[i]*lp[i].w*l*exp(-cc*.55); }
