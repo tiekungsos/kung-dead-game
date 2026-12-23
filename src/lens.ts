@@ -30,7 +30,7 @@ export class Lens {
             if(dot(R,up)>0.){ float t=.12+.03*j, hit=0.; vec2 hu=v; for(int i=0;i<26;i++){ vec3 q3=P+R*t; vec4 cp=proj*vec4(q3,1.); vec2 u=cp.xy/cp.w*.5+.5; if(u.x<0.||u.x>1.||u.y<0.||u.y>1.||q3.z>-.2) break; float dz=-q3.z-vz(u); if(dz>0.&&dz<.25+t*.22){ hit=1.; hu=u; break; } t*=1.2; t+=.03; }
               if(hit>.5){ vec2 ed=smoothstep(vec2(0.),vec2(.12),hu)*smoothstep(vec2(1.),vec2(.88),hu); float fr=.1+.9*pow(1.-max(dot(-ray,up),0.),3.2); vec3 rc=min(texture2D(tDiffuse,hu).rgb,vec3(5.)); c=mix(c,rc*.92,fr*m*ed.x*ed.y); } } } }
         for(int i=0;i<12;i++){ vec3 p=ray*(float(i)+j)*st, d=p-tp; float l=length(d); float k=dot(d/max(l,.01),td); float cone=smoothstep(.885,.985,k); L+=cone*st/(1.+l*l*.09)*(.45+.9*n3(p*1.3+vec3(time*.25,-time*.9,0.))); vec3 e=p-fp; F+=st/(.25+dot(e,e)*1.6); }
-        c+=vec3(.82,.92,1.)*L*power+vec3(1.,.62,.3)*F*flash; c=min(max(c,vec3(0.)),vec3(14.)); gl_FragColor=vec4(c.r==c.r?c:vec3(0.),src.a); }`,
+        c+=vec3(.82,.92,1.)*L*power+vec3(1.,.62,.3)*F*flash; c=min(max(c,vec3(0.)),vec3(14.)); { float t=max(c.r,max(c.g,c.b)); if(t>.5) c*=(.5+1.15*(1.-exp((.5-t)/1.15)))/t; } /* bright things keep their colour instead of going white */ gl_FragColor=vec4(c.r==c.r?c:vec3(0.),src.a); }`,
   });
   film = new ShaderPass({
     uniforms: { tDiffuse: { value: null }, res: { value: new THREE.Vector2(1, 1) }, time: { value: 0 }, hurt: { value: 0 }, daze: { value: 0 }, dark: { value: 0 } },
@@ -42,7 +42,7 @@ export class Lens {
         vec3 lo=min(c,min(min(nn,s),min(a,b))),hi=max(c,max(max(nn,s),max(a,b))); c=clamp(c+(c*4.-nn-s-a-b)*.16,lo*.92,hi*1.06);
         // end-of-the-world print: silver left in the film, blue-black night, and lamps, neon and blood the only colours that carry
         float l=dot(c,vec3(.2126,.7152,.0722)), red=smoothstep(.22,.62,(c.r-max(c.g,c.b))/(c.r+.03))*smoothstep(.01,.05,c.r); float hue=max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b)); vec3 g=mix(vec3(l),c,mix(mix(.62,.96,smoothstep(.05,.4,hue)),1.,red)*(1.-.6*hurt));
-        vec3 hard=mix(2.*g*l,1.-2.*(1.-g)*(1.-l),smoothstep(.35,.65,l)); g=mix(g,hard,.42); g*=mix(vec3(.72,.96,1.2),vec3(1.05,1.,.93),smoothstep(.03,.5,l))*mix(vec3(1.),vec3(1.16,.9,.86),red); g=max(g-.012,0.)*1.12; c=g;
+        vec3 hard=mix(2.*g*l,1.-2.*(1.-g)*(1.-l),smoothstep(.35,.65,l)); g=mix(g,hard,.42); g*=mix(vec3(.72,.96,1.2),vec3(1.05,1.,.93),smoothstep(.03,.5,l))*mix(vec3(1.),vec3(1.16,.9,.86),red); g=max(g-.012,0.)*1.12; { float t=max(g.r,max(g.g,g.b)); if(t>.74) g*=(.74+.22*(1.-exp((.74-t)/.22)))/t; } c=g;
         float beat=.5+.5*sin(time*.9); vec2 w=e*vec2(1.,.92); float d2=dot(w,w); c*=1.-smoothstep(.07,.5,d2)*(.7+.05*beat+.3*hurt+.25*dark);
         float smear=n(v*vec2(3.1,2.2)+4.)*n(v*vec2(9.,7.)); c+=(vec3(.012,.016,.02)+.05*texture2D(tDiffuse,v*.3+.35).rgb)*smoothstep(.34,.7,smear)*smoothstep(.05,.35,r2);
         float gr=h(gl_FragCoord.xy+fract(time)*vec2(311.,173.))+h(floor(gl_FragCoord.xy*.5)+fract(time*1.3)*vec2(97.,231.))-1.; c+=gr*.042*(1.15-l); gl_FragColor=vec4(max(c,0.),1.); }`,

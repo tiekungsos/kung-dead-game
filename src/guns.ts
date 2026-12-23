@@ -16,10 +16,10 @@ export const SPECS: GunSpec[] = [
   { id: 'pistol', get label() { return L('Pistol', 'ปืนพก'); }, mag: 14, rate: 0.15, damage: 46, pellets: 1, spread: 0.007, kick: 0.017, reload: 1.35, auto: false, eye: 0.36, zoom: 12, speed: 1.08, range: 60, flash: 0.7, pitch: 1.25, foreGrip: true },
   { id: 'smg', get label() { return L('Submachine gun', 'ปืนกลมือ'); }, mag: 34, rate: 0.062, damage: 23, pellets: 1, spread: 0.018, kick: 0.007, reload: 1.65, auto: true, eye: 0.2, zoom: 15, speed: 1.05, range: 45, flash: 0.75, pitch: 1.4, dot: true, foreGrip: true },
   { id: 'rifle', get label() { return L('Assault rifle', 'ไรเฟิลจู่โจม'); }, mag: 30, rate: 0.092, damage: 38, pellets: 1, spread: 0.01, kick: 0.011, reload: 1.85, auto: true, eye: 0.17, zoom: 22, speed: 1, range: 70, flash: 1, pitch: 1, dot: true },
-  { id: 'shotgun', get label() { return L('Shotgun', 'ลูกซอง'); }, mag: 7, rate: 0.78, damage: 27, pellets: 10, spread: 0.052, kick: 0.046, reload: 2.1, auto: false, eye: 0.15, zoom: 10, speed: 0.98, range: 22, flash: 1.7, pitch: 0.62, pump: true },
-  { id: 'lmg', get label() { return L('Machine gun', 'ปืนกลหนัก'); }, mag: 100, rate: 0.078, damage: 40, pellets: 1, spread: 0.02, kick: 0.0095, reload: 3.9, auto: true, eye: 0.21, zoom: 15, speed: 0.8, range: 70, flash: 1.35, pitch: 0.78 },
-  { id: 'flamer', get label() { return L('Flamethrower', 'เครื่องพ่นไฟ'); }, mag: 80, rate: 0.05, damage: 9, pellets: 1, spread: 0.03, kick: 0.0012, reload: 2.4, auto: true, eye: 0.24, zoom: 6, speed: 0.92, range: 8, flash: 0.2, pitch: 1 },
-  { id: 'arc', get label() { return L('Shock gun', 'ปืนช็อตไฟฟ้า'); }, mag: 8, rate: 0.62, damage: 190, pellets: 1, spread: 0.004, kick: 0.02, reload: 2.2, auto: false, eye: 0.22, zoom: 12, speed: 0.95, range: 30, flash: 0.3, pitch: 1 },
+  { id: 'shotgun', get label() { return L('Shotgun', 'ลูกซอง'); }, mag: 7, rate: 0.78, damage: 27, pellets: 10, spread: 0.052, kick: 0.046, reload: 2.1, auto: false, eye: 0.3, zoom: 10, speed: 0.98, range: 22, flash: 1.7, pitch: 0.62, pump: true },
+  { id: 'lmg', get label() { return L('Machine gun', 'ปืนกลหนัก'); }, mag: 100, rate: 0.078, damage: 40, pellets: 1, spread: 0.02, kick: 0.0095, reload: 3.9, auto: true, eye: 0.27, zoom: 15, speed: 0.8, range: 70, flash: 1.35, pitch: 0.78 },
+  { id: 'flamer', get label() { return L('Flamethrower', 'เครื่องพ่นไฟ'); }, mag: 80, rate: 0.05, damage: 9, pellets: 1, spread: 0.03, kick: 0.0012, reload: 2.4, auto: true, eye: 0.36, zoom: 6, speed: 0.92, range: 8, flash: 0.2, pitch: 1 },
+  { id: 'arc', get label() { return L('Shock gun', 'ปืนช็อตไฟฟ้า'); }, mag: 8, rate: 0.62, damage: 190, pellets: 1, spread: 0.004, kick: 0.02, reload: 2.2, auto: false, eye: 0.36, zoom: 12, speed: 0.95, range: 30, flash: 0.3, pitch: 1 },
   { id: 'launcher', get label() { return L('Grenade launcher', 'เครื่องยิงระเบิด'); }, mag: 6, rate: 0.6, damage: 260, pellets: 1, spread: 0.006, kick: 0.05, reload: 3, auto: false, eye: 0.2, zoom: 10, speed: 0.92, range: 60, flash: 1.1, pitch: 0.4, foreGrip: true },
   { id: 'minigun', get label() { return L('Minigun', 'ปืนกลหมุน'); }, mag: 300, rate: 0.038, damage: 34, pellets: 1, spread: 0.03, kick: 0.0055, reload: 1, auto: true, eye: 0.3, zoom: 8, speed: 0.72, range: 70, flash: 1.5, pitch: 0.9, foreGrip: true },
   { id: 'saw', get label() { return L('Chainsaw', 'เลื่อยยนต์'); }, mag: 160, rate: 0.085, damage: 42, pellets: 1, spread: 0.02, kick: 0.001, reload: 1, auto: true, eye: 0.34, zoom: 4, speed: 1.02, range: 2.5, flash: 0.1, pitch: 1, foreGrip: true },
@@ -44,7 +44,7 @@ export async function loadGuns(): Promise<Gun[]> {
   };
   const models = await Promise.all(SPECS.map((s) => get(s.id)));
   return SPECS.map((spec, i) => {
-    const model = models[i], mark = (n: string) => model.getObjectByName(n)!, aim = mark('aim').position.clone(); if (spec.id === 'saw') mark('fore').position.x -= 0.074;
+    const model = models[i], mark = (n: string) => model.getObjectByName(n)!, aim = mark('aim').position.clone(); if (spec.id === 'shotgun') aim.y += 0.05; /* over the hand on the stock */ if (spec.id === 'saw') mark('fore').position.x -= 0.074;
     const right = handSlot(spec.id === 'shotgun' ? 'stock' : 'grip'); right.position.copy(mark('grip').position); model.add(right);
     // A vertical fore-grip (or a two-handed pistol) is held by the same closed hand, mirrored.
     const pair = spec.id === 'pistol', left = handSlot(pair ? 'support' : spec.foreGrip ? 'grip' : 'fore'); left.position.copy(mark('fore').position);

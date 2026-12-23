@@ -20,16 +20,16 @@ function track(keys: number[][], t: number, out: number[]) {
 /** hip: where the weapon rests when not aiming (right, up, forward) and how far it turns in towards the middle */
 interface Feel { hip: [number, number, number, number, number]; heft: number; aim: number; rack: number; back: number; rise: number; roll: number; grab: number[]; knob: number[]; port?: number[] }
 const FEEL: Record<GunId, Feel> = {
-  pistol: { hip: [0.075, -0.15, -0.44, 0.06, 0.05], heft: 0.55, aim: 17, rack: 0.034, back: 1.5, rise: 5.2, roll: 1.6, grab: [0, -0.125, 0.1], knob: [-0.012, 0.045, 0.075] },
-  smg: { hip: [0.12, -0.155, -0.4, 0.05, 0.03], heft: 0.75, aim: 15, rack: 0.036, back: 1.15, rise: 1.7, roll: 1.4, grab: [0, -0.15, -0.08], knob: [-0.045, 0.06, -0.115] },
-  rifle: { hip: [0.125, -0.15, -0.36, 0.045, 0.02], heft: 1, aim: 12.5, rack: 0.03, back: 1.7, rise: 2.1, roll: 1.5, grab: [0, -0.115, -0.1], knob: [-0.02, 0.06, 0.1] },
-  shotgun: { hip: [0.13, -0.15, -0.36, 0.045, 0.02], heft: 1.15, aim: 11, rack: 0.05, back: 3.6, rise: 8.2, roll: 2.6, grab: [0, 0, 0], knob: [0, 0, 0], port: [0, -0.035, -0.02] },
-  lmg: { hip: [0.14, -0.165, -0.36, 0.04, 0.02], heft: 1.7, aim: 8, rack: 0.04, back: 1.9, rise: 1.8, roll: 1.9, grab: [-0.03, -0.09, -0.09], knob: [0.03, 0.05, -0.09] },
-  flamer: { hip: [0.13, -0.165, -0.36, 0.04, 0.02], heft: 1.3, aim: 9, rack: 0, back: 0.12, rise: 0.12, roll: 0.35, grab: [0, -0.03, 0.1], knob: [0, 0, 0] },
-  arc: { hip: [0.13, -0.16, -0.34, 0.04, 0.02], heft: 1.3, aim: 9, rack: 0, back: 2.4, rise: 3.4, roll: 2.4, grab: [0, -0.02, 0.1], knob: [0, 0, 0] },
+  pistol: { hip: [0.07, -0.125, -0.42, 0.07, 0.04], heft: 0.55, aim: 17, rack: 0.034, back: 1.5, rise: 5.2, roll: 1.6, grab: [0, -0.125, 0.1], knob: [-0.012, 0.045, 0.075] },
+  smg: { hip: [0.115, -0.15, -0.35, 0.07, 0.03], heft: 0.75, aim: 15, rack: 0.036, back: 1.15, rise: 1.7, roll: 1.4, grab: [0, -0.15, -0.08], knob: [-0.045, 0.06, -0.115] },
+  rifle: { hip: [0.125, -0.165, -0.28, 0.075, 0.035], heft: 1, aim: 12.5, rack: 0.03, back: 1.7, rise: 2.1, roll: 1.5, grab: [0, -0.115, -0.1], knob: [-0.02, 0.06, 0.1] },
+  shotgun: { hip: [0.13, -0.165, -0.28, 0.08, 0.04], heft: 1.15, aim: 11, rack: 0.05, back: 3.6, rise: 8.2, roll: 2.6, grab: [0, 0, 0], knob: [0, 0, 0], port: [0, -0.035, -0.02] },
+  lmg: { hip: [0.14, -0.18, -0.27, 0.065, 0.03], heft: 1.7, aim: 8, rack: 0.04, back: 1.9, rise: 1.8, roll: 1.9, grab: [-0.03, -0.09, -0.09], knob: [0.03, 0.05, -0.09] },
+  flamer: { hip: [0.13, -0.165, -0.31, 0.06, 0.03], heft: 1.3, aim: 9, rack: 0, back: 0.12, rise: 0.12, roll: 0.35, grab: [0, -0.03, 0.1], knob: [0, 0, 0] },
+  arc: { hip: [0.13, -0.17, -0.27, 0.065, 0.03], heft: 1.3, aim: 9, rack: 0, back: 2.4, rise: 3.4, roll: 2.4, grab: [0, -0.02, 0.1], knob: [0, 0, 0] },
   minigun: { hip: [0.15, -0.23, -0.34, 0.03, 0.02], heft: 2.1, aim: 7, rack: 0, back: 0.7, rise: 0.55, roll: 1.1, grab: [0, 0, 0], knob: [0, 0, 0] },
   saw: { hip: [0.13, -0.24, -0.4, 0.13, 0.1], heft: 1.3, aim: 9, rack: 0, back: 0.12, rise: 0.16, roll: 0.7, grab: [0, 0, 0], knob: [0, 0, 0] },
-  launcher: { hip: [0.135, -0.16, -0.38, 0.04, 0.02], heft: 1.35, aim: 9, rack: 0, back: 3.2, rise: 7.5, roll: 1.8, grab: [0, 0, 0], knob: [0, 0, 0], port: [-0.05, 0.0, 0.0] },
+  launcher: { hip: [0.13, -0.165, -0.33, 0.065, 0.03], heft: 1.35, aim: 9, rack: 0, back: 3.2, rise: 7.5, roll: 1.8, grab: [0, 0, 0], knob: [0, 0, 0], port: [-0.05, 0.0, 0.0] },
 };
 export type Foley = 'cloth' | 'magout' | 'magin' | 'slap' | 'boltback' | 'boltfwd' | 'shell' | 'open' | 'close' | 'pumpback' | 'pumpfwd';
 export interface ViewIn { dyaw: number; dpitch: number; aim: number; speed: number; stamina: number; strafe: number; bob: number; sprint: number; slide: number; crouch: number; air: boolean; cool: number; time: number }
