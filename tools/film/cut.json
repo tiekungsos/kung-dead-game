@@ -1,6 +1,1 @@
-{ "beat": 0.646552, "cut": [
- ["flood", 8], ["hall", 4], ["still", 4],
- ["street1", 4], ["orbit", 4], ["giant", 4], ["boom", 4], ["auntie", 4], ["arc", 4], ["fire", 4],
- ["dark", 8],
- ["rush", 2], ["saw", 2], ["rocket", 2], ["blade", 2], ["mimic", 2], ["gatling", 2], ["lmg", 2], ["arc", 2, 1.2],
- ["face_rescue", 2], ["face_police", 2], ["face_rider", 2], ["face_auntie", 2], ["end", 14] ] }
+{"beat": 0.646552, "cut": [["flood", 8], ["hall", 4], ["still", 4], ["street1", 4], ["arm", 4], ["giant", 4], ["boom", 4], ["auntie", 4], ["orbit", 4], ["fire", 4], ["dark", 8], ["rush", 2], ["saw", 2], ["hand", 2], ["blade", 2], ["mimic", 2], ["gatling", 2], ["lmg", 2], ["rocket", 2], ["face_rescue", 2], ["face_police", 2], ["face_rider", 2], ["face_auntie", 2], ["end", 14]]}
