@@ -45,7 +45,7 @@ import type { Dead } from './ruin';
 import { Gore, JET, POOL, SPRAY, WALL } from './gore';
 import { progress, useLite } from './load';
 import { Finale, type Who as Stood } from './finale';
-import { cull, guess, isLevel, readOwn, READY, rows, show as showGfx, type Gfx, type Level } from './gfx';
+import { bare, cull, guess, isLevel, readOwn, READY, rows, show as showGfx, type Gfx, type Level } from './gfx';
 import { gunPictures } from './icons';
 import { IDS, Stage } from './stage';
 import { keep } from './keep';
@@ -1396,6 +1396,7 @@ void Promise.all(coming).then(() => setTimeout(() => { fitting(); letGo(renderer
 renderer.domElement.addEventListener('webglcontextlost', () => setTimeout(() => location.reload(), 600)); // the card lost everything and there is no copy to give it: begin afresh, the seat is kept
 /* The level was only guessed from the name of the card. If one picture takes that long, the plain way of drawing is the right one: begin again with it, still behind the cover. */ if (high && !isLevel(store('q', '')) && auto && pictureTime() > 60) { keep.setItem('kd.q', 'low'); let kept = false; try { kept = localStorage.getItem('kd.q') === 'low'; } catch { /* nothing is remembered here, so beginning again would never end */ } if (kept) location.reload(); }
 if (healed > 3) { composer = null; bloom = null; resize(); } if (heal()) document.body.classList.add('up'); /* the cover makes way once there is something behind it */
+guess(); if (bare.on && !net.room) put($('#lead'), () => L('This browser is not using your graphics card. Turn on hardware acceleration in its settings', 'เบราว์เซอร์นี้ไม่ได้ใช้การ์ดจอ เกมจะช้ามาก ให้เปิด “การเร่งด้วยฮาร์ดแวร์” ในการตั้งค่าเบราว์เซอร์'));
 go.disabled = false; put(go, () => net.room?.started ? L('Rejoin', 'กลับเข้าเกม') : L('Play', 'เริ่มเล่น')); onLang(() => { if (!started) { drawParty(); drawModes(); } screen.again(); race(); }); pick(heroId); drawModes(); seats(); tellMe();
 if (naka) { addEventListener('resize', () => !started && drawParty()); net.changed = () => { if (net.lost && !won) { if (started) { running = false; sound.mute(true); } stop(net.lost); return; } seats(); }; if (net.end) { started = true; stage.show(false, heroId); document.body.classList.remove('pick'); finish(); } else if (net.live) begin(); }
 else void fetch('healthz').then((r) => r.json()).then((h) => { if (h.platform === 'naka') $('nav [data-p=p-party]').hidden = true; }).catch(() => {}); // on a platform server rooms come from the platform only

@@ -20,10 +20,11 @@ const ROWS: { k: Exclude<keyof Gfx, 'res'>; name: Words; at: [number, Words][] }
   { k: 'glow', name: ['Glow round lights', 'แสงฟุ้งรอบไฟ'], at: [[0, W.off], [1, W.on]] },
 ];
 export const isLevel = (v: string): v is Level => v === 'own' || v in READY;
+/** The browser draws without the graphics card: switched off in its settings, or no driver. Nothing the game does can make that smooth, so it is said. */ export const bare = { on: false };
 /** Cards built into the processor start a step lower. The name is all a page can know; anybody can change it afterwards. */
 export function guess(): Level {
   try { const gl = document.createElement('canvas').getContext('webgl2'); if (!gl) return 'low'; const e = gl.getExtension('WEBGL_debug_renderer_info'), n = String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); gl.getExtension('WEBGL_lose_context')?.loseContext();
-    if (/swiftshader|llvmpipe|basic render/i.test(n)) return 'low'; if (/apple/i.test(n)) return /m\d+ (pro|max|ultra)/i.test(n) ? 'high' : 'mid'; /* a Mac: only the big chips have the breath for High, and Safari will not say which it is */ return /intel(?!.*arc\(tm\) [ab]\d)|uhd|iris|vega \d+ |radeon\(tm\) graphics|radeon graphics|mali|adreno|powervr/i.test(n) ? 'mid' : 'high'; } catch { return 'high'; }
+    if (/swiftshader|llvmpipe|basic render/i.test(n)) { bare.on = true; return 'low'; } if (/apple/i.test(n)) return /m\d+ (pro|max|ultra)/i.test(n) ? 'high' : 'mid'; /* a Mac: only the big chips have the breath for High, and Safari will not say which it is */ return /intel(?!.*arc\(tm\) [ab]\d)|uhd|iris|vega \d+ |radeon\(tm\) graphics|radeon graphics|mali|adreno|powervr/i.test(n) ? 'mid' : 'high'; } catch { return 'high'; }
 }
 export function readOwn(text: string | null): Gfx { const g = { ...READY.high }; try { const o = JSON.parse(text ?? '{}') as Partial<Gfx>; if (Number.isFinite(o.res)) g.res = Math.min(150, Math.max(50, o.res!)); for (const r of ROWS) { const v = o[r.k]; if (r.at.some(([n]) => n === v)) g[r.k] = v!; } } catch { /* nothing kept */ } return g; }
 const say = (w: Words) => `<span lang="en">${w[0]}</span><span lang="th">${w[1]}</span>`;
