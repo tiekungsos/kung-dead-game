@@ -34,10 +34,38 @@ export class Sound {
     const jobs: [Cry, boolean][] = []; for (const h of [false]) for (const [k, n] of [['groan', 5], ['rage', 4], ['death', 3], ['pain', 3]] as const) for (let i = 0; i < n; i++) jobs.push([k, h]); const next = () => { const j = jobs.shift(); if (!j) return; add(j[0], voice(22050, j[0], j[1]), 22050); setTimeout(next, 8); }; next(); });
   }
   private async voicesFrom(c: AudioContext) { const all = (await (await fetch('voices/voices.json')).json()) as Record<string, string[]>; for (const [k, files] of Object.entries(all)) this.takes.set(k, await Promise.all(files.map(async (f) => c.decodeAudioData(await (await fetch('voices/' + f)).arrayBuffer())))); }
-  /** Play one of a sound's takes, never quite the same twice. */
+  private lastTake = new Map<string, number>();
   private sample(k: string, p: Vector3 | null, vol: number, range = 14, rate = 1, dull = 0) {
-    const l = this.takes.get(k); if (!l) return; const n = this.at(p, vol, range); if (!n || !(rate > 0 && rate < 50)) return; const c = this.ctx!, s = c.createBufferSource(); s.buffer = l[Math.floor(Math.random() * l.length)]; s.playbackRate.value = rate * (0.94 + Math.random() * 0.12); const d = p ? Math.hypot(p.x - this.ear.x, p.z - this.ear.z) : 0;
-    if (d > 4 || dull) { const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = dull || 14000 / (1 + d * 0.12); s.connect(f).connect(n); } else s.connect(n); s.start(); this.voices++; s.onended = () => this.voices--;
+    const takes = this.takes.get(k);
+    if (!takes?.length || !(rate > 0 && rate < 50)) return;
+    const n = this.at(p, vol, range);
+    if (!n) return;
+    const c = this.ctx!, s = c.createBufferSource();
+    // Draw uniformly from the other takes, including while fallback voices load.
+    const last = this.lastTake.get(k);
+    const skip = last !== undefined && last < takes.length && takes.length > 1;
+    let i = Math.floor(Math.random() * (takes.length - Number(skip)));
+    if (skip && i >= last) i++;
+    this.lastTake.set(k, i);
+    s.buffer = takes[i];
+    s.playbackRate.value = rate * (0.94 + Math.random() * 0.12);
+
+    const dx = p ? p.x - this.ear.x : 0, dz = p ? p.z - this.ear.z : 0;
+    const d = Math.hypot(dx, dz);
+    // Facing is -Z at zero yaw. Soften high frequencies behind the listener.
+    const rear = d > 0.5 ? Math.max(0, (dx * Math.sin(this.ear.yaw) + dz * Math.cos(this.ear.yaw)) / d) : 0;
+    if (d > 4 || dull || rear > 0) {
+      const f = c.createBiquadFilter();
+      f.type = 'lowpass';
+      const distanceCut = d > 4 ? 14000 / (1 + d * 0.12) : c.sampleRate / 2;
+      f.frequency.value = Math.min(dull || Infinity, distanceCut, c.sampleRate / 2 / (1 + 3 * rear));
+      f.Q.value = -3;
+      s.connect(f).connect(n);
+    } else s.connect(n);
+    // Local actions stay immediate. Limit latency for distant combat cues.
+    s.start(c.currentTime + Math.min(d / 343, 0.15));
+    this.voices++;
+    s.onended = () => this.voices--;
   }
   /** Fire snapping, at `d` metres. */
   crackle(d: number) { if (!this.ctx || d > 16) return; const n = this.at(null, 0.16 / (1 + (d / 5) ** 2)); if (n) { this.burst(n, 'bandpass', 1400 + Math.random() * 3000, 700, 0.02 + Math.random() * 0.04, 1); if (Math.random() < 0.3) this.burst(n, 'lowpass', 420, 160, 0.4, 0.7); } }
