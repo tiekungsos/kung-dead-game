@@ -40,10 +40,18 @@ export class Sound {
       loop(b ?? this.noise, f);
     });
   }
+  private bank?: Map<string, AudioBuffer[]>;
+  preload() {
+    if (this.ctx || this.bank || typeof OfflineAudioContext === 'undefined') return;
+    const c = new OfflineAudioContext(1, 1, 48000);
+    const bank = GunSound.buffers(c);
+    this.prepare(c);
+    this.bank = bank;
+  }
   unlock() {
     if (this.ctx) { void this.ctx.resume(); return; }
     const c = (this.ctx = new AudioContext());
-    const comp = c.createDynamicsCompressor(); this.out = c.createGain(); this.out.gain.value = 1; this.master = c.createGain(); this.master.gain.value = 0.6; this.ears = c.createBiquadFilter(); this.ears.type = 'lowpass'; this.ears.frequency.value = 20000; this.out.connect(comp).connect(this.master).connect(this.ears).connect(c.destination); this.prepare(c); this.guns = new GunSound(c, this.master, this.out.gain); this.score = new Score(c, this.ears, this.tune); setTimeout(() => this.room(), 1500); // the echo is made before anybody speaks, not while they do
+    const comp = c.createDynamicsCompressor(); this.out = c.createGain(); this.out.gain.value = 1; this.master = c.createGain(); this.master.gain.value = 0.6; this.ears = c.createBiquadFilter(); this.ears.type = 'lowpass'; this.ears.frequency.value = 20000; this.out.connect(comp).connect(this.master).connect(this.ears).connect(c.destination); if (!this.bank) this.prepare(c); this.guns = new GunSound(c, this.master, this.out.gain, this.bank); this.bank = undefined; this.score = new Score(c, this.ears, this.tune); setTimeout(() => this.room(), 1500); // the echo is made before anybody speaks, not while they do
     this.noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
     const d = this.noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     this.street(c);
@@ -67,13 +75,13 @@ export class Sound {
     for (const hz of [38.9, 39.1]) { // the note the music stands on
       const o = c.createOscillator(); o.frequency.value = hz; const q = c.createGain(); q.gain.value = 0.018; o.connect(q).connect(this.out); o.start(); }
   }
-  private prepare(c: AudioContext) {
+  private prepare(c: BaseAudioContext) {
     const add = (k: string, x: Float32Array, sr: number) => { const b = c.createBuffer(1, x.length, sr); b.copyToChannel(x as Float32Array<ArrayBuffer>, 0); (this.takes.get(k) ?? this.takes.set(k, []).get(k)!).push(b); };
     for (const k in FOLEY) for (let i = 0; i < (['flesh', 'boot', 'wade', 'stone', 'gear', 'ric', 'sheet', 'brass'].includes(k) ? 5 : ['wood', 'tub', 'brick', 'steel', 'shatter'].includes(k) ? 3 : 2); i++) add(k, FOLEY[k](c.sampleRate), c.sampleRate);
     void this.voicesFrom(c).catch(() => { // no recordings: fall back to the modelled throat
     const jobs: [Cry, boolean][] = []; for (const h of [false]) for (const [k, n] of [['groan', 5], ['rage', 4], ['death', 3], ['pain', 3]] as const) for (let i = 0; i < n; i++) jobs.push([k, h]); const next = () => { const j = jobs.shift(); if (!j) return; add(j[0], voice(22050, j[0], j[1]), 22050); setTimeout(next, 8); }; next(); });
   }
-  private async voicesFrom(c: AudioContext) { const all = (await (await fetch('voices/voices.json')).json()) as Record<string, string[]>; for (const [k, files] of Object.entries(all)) this.takes.set(k, await Promise.all(files.map(async (f) => c.decodeAudioData(await (await fetch('voices/' + f)).arrayBuffer())))); }
+  private async voicesFrom(c: BaseAudioContext) { const all = (await (await fetch('voices/voices.json')).json()) as Record<string, string[]>; for (const [k, files] of Object.entries(all)) this.takes.set(k, await Promise.all(files.map(async (f) => c.decodeAudioData(await (await fetch('voices/' + f)).arrayBuffer())))); }
   private lastTake = new Map<string, number>();
   private sample(k: string, p: Vector3 | null, vol: number, range = 14, rate = 1, dull = 0, delay = 0) {
     const takes = this.takes.get(k);

@@ -57,11 +57,15 @@ function street(ctx: BaseAudioContext) {
 }
 
 export class GunSound {
-  private dry = new Map<string, AudioBuffer[]>(); private last = new Map<string, number>(); private real = new Set<string>(); private send: GainNode; private out: GainNode;
-  constructor(private ctx: AudioContext, to: AudioNode, private duck: AudioParam) {
+  static buffers(ctx: BaseAudioContext) {
+    const dry = new Map<string, AudioBuffer[]>();
+    for (const id of Object.keys(R)) dry.set(id, Array.from({ length: TAKES }, () => { const x = render(ctx.sampleRate, R[id as GunId]), b = ctx.createBuffer(1, x.length, ctx.sampleRate); b.copyToChannel(x, 0); return b; }));
+    return dry;
+  }
+  private last = new Map<string, number>(); private real = new Set<string>(); private send: GainNode; private out: GainNode;
+  constructor(private ctx: AudioContext, to: AudioNode, private duck: AudioParam, private dry = GunSound.buffers(ctx)) {
     this.out = ctx.createGain(); const clip = ctx.createWaveShaper(), curve = new Float32Array(1025); for (let i = 0; i < 1025; i++) { const x = (i / 512 - 1) * 1.6; curve[i] = Math.tanh(x * 1.15); } clip.curve = curve; clip.oversample = '2x'; this.out.connect(clip).connect(to);
     const echo = ctx.createConvolver(); echo.buffer = street(ctx); this.send = ctx.createGain(); this.send.connect(echo).connect(clip);
-    for (const id of Object.keys(R)) this.dry.set(id, Array.from({ length: TAKES }, () => { const x = render(ctx.sampleRate, R[id as GunId]), b = ctx.createBuffer(1, x.length, ctx.sampleRate); b.copyToChannel(x, 0); return b; }));
     void this.record();
   }
   private async record() {

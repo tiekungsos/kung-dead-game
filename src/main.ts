@@ -77,6 +77,7 @@ rest();
 /* A lamp is not a point: right beside it the light stops growing, so walls and ceilings do not burn out. Small lights made for the hands are left alone. */ THREE.ShaderChunk.lights_pars_begin = THREE.ShaderChunk.lights_pars_begin.replace('1.0 / max( pow( lightDistance, decayExponent ), 0.01 )', '1.0 / ( max( pow( lightDistance, decayExponent ), 0.01 ) + ( cutoffDistance > 8.0 ? 1.6 : 0.0 ) )'); THREE.ShaderChunk.lights_fragment_end += '\nreflectedLight.directSpecular /= 1.0 + 1.6 * max( reflectedLight.directSpecular.r, max( reflectedLight.directSpecular.g, reflectedLight.directSpecular.b ) );\n'; /* a wet floor shines, it does not dazzle */ thrift(); renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.4;
 renderer.shadowMap.enabled = high; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.info.autoReset = false;
 document.body.prepend(renderer.domElement);
+renderer.domElement.addEventListener('webglcontextlost', () => setTimeout(() => location.reload(), 600)); // the card lost everything and there is no copy to give it: begin afresh, the seat is kept
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(72, 1, 0.05, 420); camera.rotation.order = 'YXZ'; camera.layers.enable(1); camera.layers.enable(2); scene.add(camera);
 
@@ -1390,14 +1391,35 @@ function warm(root: THREE.Object3D[]) {
   for (const third of [true, false]) { P.view = +third; P.third = third; stepCamera(0.016); flashTex.visible = true; fx.update(0.001, 800, 70); pose3(); }
   warm([scene]);
 }
-// The rarer types stream in while the menu is open.
+function loadingStep(en: string, th: string) {
+  put(go, () => L(en, th));
+  return new Promise<void>((done) => setTimeout(done, 20));
+}
+if (high) {
+  progress.on = () => {};
+  await loadingStep('Preparing enemies', 'กำลังเตรียมศัตรู');
+}
 const coming: Promise<unknown>[] = [shrine3.then(() => warm([omen.house]))];
 for (const k of [...CROWD, ...BIGS, ...SKINS.filter((q) => !CROWD.includes(q) && !isBig(q))]) if (!model.has(k)) coming.push(model.loadKind(k).then((l) => { l.forEach((m) => scene.add(m)); warm(l); }).catch(() => {}));
 coming.push(bosses.samples().then((l) => { for (const o of l) { o.position.set(-14, 12.6, 0); scene.add(o); } warm(l); for (const o of l) scene.remove(o); }).catch(() => {}));
-void Promise.all(coming).then(() => setTimeout(() => { fitting(); letGo(renderer); setInterval(() => letGo(renderer), 9000); }, 400));
-renderer.domElement.addEventListener('webglcontextlost', () => setTimeout(() => location.reload(), 600)); // the card lost everything and there is no copy to give it: begin afresh, the seat is kept
-/* The level was only guessed from the name of the card. If one picture takes that long, the plain way of drawing is the right one: begin again with it, still behind the cover. */ if (high && !isLevel(store('q', '')) && auto && pictureTime() > 85) { keep.setItem('kd.q', 'low'); let kept = false; try { kept = localStorage.getItem('kd.q') === 'low'; } catch { /* nothing is remembered here, so beginning again would never end */ } if (kept) location.reload(); }
-if (healed > 3) { composer = null; bloom = null; resize(); } if (heal()) document.body.classList.add('up'); /* the cover makes way once there is something behind it */
+const loaded = Promise.allSettled(coming);
+function releaseTextures() { letGo(renderer); setInterval(() => letGo(renderer), 9000); }
+if (high) {
+  await loaded;
+  await loadingStep('Preparing sound', 'กำลังเตรียมเสียง');
+  try { sound.preload(); } catch (err) { console.warn('Sound preload failed', err); }
+  await loadingStep('Preparing graphics', 'กำลังเตรียมภาพ');
+  if (healed > 3) { composer = null; bloom = null; resize(); }
+  tick(0.016);
+  fitting();
+  /* The level was only guessed from the name of the card. If one picture takes that long, the plain way of drawing is the right one: begin again with it, still behind the cover. */ if (!isLevel(store('q', '')) && auto && took > 85) { keep.setItem('kd.q', 'low'); let kept = false; try { kept = localStorage.getItem('kd.q') === 'low'; } catch { /* nothing is remembered here, so beginning again would never end */ } if (kept) location.reload(); }
+  releaseTextures();
+  render();
+  if (!document.hidden) await new Promise(requestAnimationFrame);
+} else {
+  document.body.classList.add('up');
+  void loaded.then(() => setTimeout(() => { fitting(); releaseTextures(); }, 400));
+}
 guess(); if (bare.on && !net.room) put($('#lead'), () => L('This browser is not using your graphics card. Turn on hardware acceleration in its settings', 'เบราว์เซอร์นี้ไม่ได้ใช้การ์ดจอ เกมจะช้ามาก ให้เปิด “การเร่งด้วยฮาร์ดแวร์” ในการตั้งค่าเบราว์เซอร์'));
 go.disabled = false; put(go, () => net.room?.started ? L('Rejoin', 'กลับเข้าเกม') : L('Play', 'เริ่มเล่น')); onLang(() => { if (!started) { drawParty(); drawModes(); } screen.again(); race(); }); pick(heroId); drawModes(); seats(); tellMe();
 if (naka) { addEventListener('resize', () => !started && drawParty()); net.changed = () => { if (net.lost && !won) { if (started) { running = false; sound.mute(true); } stop(net.lost); return; } seats(); }; if (net.end) { started = true; stage.show(false, heroId); document.body.classList.remove('pick'); finish(); } else if (net.live) begin(); }
