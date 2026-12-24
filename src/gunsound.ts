@@ -67,7 +67,13 @@ export class GunSound {
   private async record() {
     try {
       const all = (await (await fetch('shots/shots.json')).json()) as Record<string, string[]>;
-      await Promise.all(Object.entries(all).map(async ([id, files]) => { const b = await Promise.all(files.map(async (f) => this.ctx.decodeAudioData(await (await fetch('shots/' + f)).arrayBuffer()))); this.dry.set(id, b); this.real.add(id); }));
+      await Promise.all(Object.entries(all).map(async ([id, files]) => { const b = await Promise.all(files.map(async (f) => this.ctx.decodeAudioData(await (await fetch('shots/' + f)).arrayBuffer()))); if (id === 'pistol') {
+          try {
+            const shot = await fetch('sfx/gun.mp3');
+            if (shot.ok) b.push(await this.ctx.decodeAudioData(await shot.arrayBuffer()));
+          } catch { /* Keep the standard pistol takes. */ }
+        }
+        this.dry.set(id, b); this.real.add(id); }));
     } catch (e) { console.warn('recorded gunshots unavailable, using modelled ones', e); }
   }
   /** Reflections off real geometry, a push of low end you feel, and the action cycling. */
