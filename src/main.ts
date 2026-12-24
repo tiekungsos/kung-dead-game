@@ -1,3 +1,4 @@
+import { setupFullscreen } from './fullscreen';
 import { menuSound } from './menuSound';
 // KRUNG DEAD: throwaway single-player prototype. Question it answers: is shooting a big realistic horde fun and smooth in a browser?
 import { SKILLS } from './skill';
@@ -59,6 +60,7 @@ const $ = <T extends HTMLElement>(s: string) => document.querySelector(s) as T;
 /** A match opened by the platform: no test switches from the address, no settings that would make it easier. */
 const naka = ticket !== null, asks = new URLSearchParams(location.search), params = naka ? new URLSearchParams([...asks].filter(([k]) => k === 'q' || k === 'touch')) : asks;
 const touch = matchMedia('(pointer: coarse)').matches || params.has('touch');
+const startFullscreen = setupFullscreen(touch);
 const store = (k: string, d: string) => params.get(k) ?? keep.getItem('kd.' + k) ?? d;
 let level: Level = (() => { const q = store('q', ''); return isLevel(q) ? q : touch ? 'low' : guess(); })(); const high = level !== 'low'; let gfx: Gfx = !high ? { ...READY.low, res: Math.min(150, Math.max(50, +store('res', '100') || 100)) } : level === 'own' ? readOwn(keep.getItem('kd.gfx')) : { ...READY[level] };
 let cap = naka ? (high ? 120 : 60) : Math.min(200, Math.max(1, +store('n', high ? '120' : '50')));
@@ -1175,8 +1177,22 @@ $('#copy').onclick = () => { void navigator.clipboard?.writeText(`${location.ori
 if (net.lost) { const q = net.lost; put($('#lead'), () => t(q) + L(' You can play alone or join another room', ' เล่นคนเดียวหรือเข้าห้องอื่นได้')); } else if (net.room?.started) put($('#lead'), () => L('The match is still on. Press to go back in', 'เกมกำลังเล่นอยู่ กดเพื่อกลับเข้าไป'));
 go.onclick = () => {
   if (won) { if (naka) { goBack(); return; } if (net.room) { net.leave(); location.href = location.pathname; } else encore(); return; } sound.unlock(); sound.mute(false);
-  if (frozen) { frozen = false; document.body.classList.remove('held'); menu.style.display = 'none'; tellTask(); if (!touch) renderer.domElement.requestPointerLock()?.catch?.(() => {}); return; }
-  if (net.room && !started) { if (net.live) { begin(); return; } if (net.leads && !naka) net.send({ t: 'start' }); else { ready = !ready; if (ready) picker.go(3); tellMe(); drawParty(); } if (touch) void document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {}); return; } enter(); if (!touch) renderer.domElement.requestPointerLock()?.catch?.(() => {}); else void document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).then(() => (window.screen.orientation as unknown as { lock?: (o: string) => Promise<void> }).lock?.('landscape')).catch(() => {}); };
+  if (started) {
+    frozen = false; running = true; openPanel(null);
+    document.body.classList.remove('held'); menu.style.display = 'none'; tellTask();
+    if (!touch) renderer.domElement.requestPointerLock()?.catch?.(() => {});
+    return;
+  }
+  startFullscreen();
+  if (net.room) {
+    if (net.live) { begin(); return; }
+    if (net.leads && !naka) net.send({ t: 'start' });
+    else { ready = !ready; if (ready) picker.go(3); tellMe(); drawParty(); }
+    return;
+  }
+  enter();
+  if (!touch) renderer.domElement.requestPointerLock()?.catch?.(() => {});
+};
 function pause() { tapPending = false; if (!net.live) talk.hush(); if (net.live && !won) { frozen = true; trigger = ads = false; keys.clear(); stick.x = stick.y = 0; document.body.classList.add('held'); menu.style.display = ''; put($('#lead'), () => L('The match goes on without you: ', 'เกมยังเดินอยู่ เพื่อนรออยู่ ') + t(MODES[mission.mode].name)); put(go, () => L('Back in', 'กลับเข้าเกม')); return; } running = false; trigger = false; keys.clear(); sound.mute(true); document.body.classList.add('held'); menu.style.display = ''; put($('#lead'), () => L(`Paused in ${MODES[mission.mode].name.en}. ${kills} killed so far`, `หยุดอยู่ที่โหมด${MODES[mission.mode].name.th} ฆ่าไป ${kills} ตัว`)); put(go, () => L('Resume', 'เล่นต่อ')); }
 /** The server's table, best first. */
 function scores(l: Line[]) { const e = $('#party-list'); e.textContent = ''; $('#party').hidden = false; $('#party').classList.add('over'); for (const q of l) { const i = document.createElement('li'), k = document.createElement('i'), b = document.createElement('b'), s = document.createElement('span'); i.className = q.id === net.me ? 'me' : q.left ? 'away' : ''; k.textContent = String(q.rank); b.textContent = q.name; put(s, () => L(`${q.points.toLocaleString()} points  ${q.kills} killed${q.left ? '  left early' : ''}`, `${q.points.toLocaleString()} แต้ม  ฆ่า ${q.kills}${q.left ? '  ออกก่อนจบ' : ''}`)); i.append(k, b, s); e.append(i); } }
