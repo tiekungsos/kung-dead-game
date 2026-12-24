@@ -16,6 +16,14 @@ const cup = (flip: boolean) => { const f = (y: number) => (flip ? 1 - y : y), s 
 export const GLYPH: Record<string, () => THREE.Shape[]> = {
   K: () => [rect(0, 0, S, 1), bar(S - 0.03, 0.3, W - 0.2, 1), bar(W - 0.205, 0, S + 0.03, 0.56)], N: () => [rect(0, 0, S, 1), rect(W - S, 0, W, 1), bar(W - 0.215, 0, 0, 1)],
   R: () => [rect(0, 0, S, 0.42), holed(bowl(new THREE.Shape(), 0, 0.4, W, 1, 0.2), bowl(new THREE.Path(), S, 0.4 + B * 0.9, W - S, 1 - B, 0.06)), bar(W - 0.2, 0, W - 0.33, 0.44)],
+  O: () => {
+    const outer = new THREE.Shape(), inner = new THREE.Path();
+    outer.absellipse(W / 2, 0.5, W / 2, 0.5, 0, Math.PI * 2, false, 0);
+    inner.absellipse(W / 2, 0.5, W / 2 - S, 0.5 - B, 0, Math.PI * 2, true, 0);
+    return [holed(outer, inner)];
+  },
+  V: () => [bar(0, 1, (W - S) / 2, 0, S), bar(W - S, 1, (W - S) / 2, 0, S)],
+  Y: () => [bar(0, 1, (W - S) / 2, 0.43, S), bar(W - S, 1, (W - S) / 2, 0.43, S), rect((W - S) / 2, 0, (W + S) / 2, 0.45)],
   D: () => [holed(bowl(new THREE.Shape(), 0, 0, W, 1, 0.22), bowl(new THREE.Path(), S, B, W - S, 1 - B, 0.07))], U: () => [cup(false)], A: () => [cup(true), rect(S - 0.01, 0.27, W - S + 0.01, 0.27 + B)],
   I: () => [rect(0, 0, S, 1)], T: () => [rect((W - S) / 2, 0, (W + S) / 2, 1), rect(0, 1 - B, W, 1)], C: () => [rect(0, 0, S, 1), rect(S - 0.01, 0, W, B), rect(S - 0.01, 1 - B, W, 1), rect(W - S, 0, W, 0.32), rect(W - S, 0.68, W, 1)], S: () => [rect(0, 0, W, B), rect(0, 1 - B, W, 1), rect(0, 0.42, W, 0.42 + B), rect(0, 0.42, S, 1), rect(W - S, 0, W, 0.5)],
   E: () => [rect(0, 0, S, 1), rect(S - 0.01, 0, W - 0.05, B), rect(S - 0.01, 0.42, W - 0.1, 0.42 + B), rect(S - 0.01, 1 - B, W - 0.05, 1)],
