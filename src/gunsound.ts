@@ -65,16 +65,31 @@ export class GunSound {
     void this.record();
   }
   private async record() {
-    try {
-      const all = (await (await fetch('shots/shots.json')).json()) as Record<string, string[]>;
-      await Promise.all(Object.entries(all).map(async ([id, files]) => { const b = await Promise.all(files.map(async (f) => this.ctx.decodeAudioData(await (await fetch('shots/' + f)).arrayBuffer()))); if (id === 'pistol') {
-          try {
-            const shot = await fetch('sfx/gun.mp3');
-            if (shot.ok) b.push(await this.ctx.decodeAudioData(await shot.arrayBuffer()));
-          } catch { /* Keep the standard pistol takes. */ }
+    const decode = async (path: string) => {
+      const response = await fetch(path);
+      if (!response.ok) throw new Error(path);
+      return this.ctx.decodeAudioData(await response.arrayBuffer());
+    };
+    // Fetch each take independently so a missing asset never disables another weapon.
+    const add = async (id: string, path: string) => {
+      try {
+        const take = await decode(path);
+        if (!this.real.has(id)) {
+          this.dry.set(id, []);
+          this.real.add(id);
         }
-        this.dry.set(id, b); this.real.add(id); }));
-    } catch (e) { console.warn('recorded gunshots unavailable, using modelled ones', e); }
+        this.dry.get(id)!.push(take);
+      } catch { /* Keep the other takes or the modelled fallback. */ }
+    };
+    for (const id of [...Object.keys(R), 'minigun']) {
+      void add(id, `sfx/${id === 'pistol' ? 'gun' : id}.mp3`);
+    }
+    try {
+      const all = await (await fetch('shots/shots.json')).json() as Record<string, string[]>;
+      for (const [id, files] of Object.entries(all)) {
+        for (const file of files) void add(id, 'shots/' + file);
+      }
+    } catch (e) { console.warn('Standard gunshot bank unavailable', e); }
   }
   /** Reflections off real geometry, a push of low end you feel, and the action cycling. */
   private around(id: GunId | 'boom', buf: AudioBuffer, vol: number, t: number, r: Recipe) {
@@ -85,10 +100,12 @@ export class GunSound {
   private layer(id: GunId, rate: number, vol: number, cut: number, to: AudioNode) { const l = this.dry.get(id)!, s = this.ctx.createBufferSource(), g = this.ctx.createGain(), f = this.ctx.createBiquadFilter(); s.buffer = l[Math.floor(Math.random() * l.length)]; s.playbackRate.value = rate; g.gain.value = vol; f.type = 'lowpass'; f.frequency.value = cut; s.connect(f).connect(g).connect(to); s.start(); }
   /** Walls around the shooter: distance in metres and pan. Each one answers after the sound has gone there and back. */
   walls: { d: number; pan: number }[] = []; open = 1;
-  play(id: GunId | 'boom', vol = 1, pan = 0, far = 0) {
-    const c = this.ctx, t = c.currentTime, takes = this.dry.get(id)!, r = R[id]; let k = Math.floor(Math.random() * takes.length); if (k === this.last.get(id)) k = (k + 1) % takes.length; this.last.set(id, k);
+  play(weapon: GunId | 'boom' | 'minigun', vol = 1, pan = 0, far = 0) {
+    const id = weapon === 'minigun' ? 'lmg' : weapon;
+    const bank = this.real.has(weapon) ? weapon : id;
+    const c = this.ctx, t = c.currentTime, takes = this.dry.get(bank)!, r = R[id]; let k = Math.floor(Math.random() * takes.length); if (k === this.last.get(bank)) k = (k + 1) % takes.length; this.last.set(bank, k);
     const s = c.createBufferSource(); s.buffer = takes[k]; s.playbackRate.value = 0.97 + Math.random() * 0.06; const g = c.createGain(), p = c.createStereoPanner(), f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 18000 * Math.exp(-far * 2.6) + 400; g.gain.value = r.gain * vol * (0.94 + Math.random() * 0.12); p.pan.value = pan + (Math.random() - 0.5) * 0.06;
-    const real = this.real.has(id);
+    const real = this.real.has(bank);
     if (real) { const low = c.createBiquadFilter(); low.type = 'lowshelf'; low.frequency.value = 130; low.gain.value = id === 'shotgun' || id === 'lmg' ? 9 : 6; s.connect(low).connect(f); } else s.connect(f); f.connect(g); g.connect(p).connect(this.out); const e = c.createGain(); e.gain.value = r.tail * (1 + far * 0.8) * (real ? 0.55 : 1); e.gain.value *= 0.35 + 0.65 * this.open; g.connect(e).connect(this.send); const wait = far * 45 / 343; s.start(t + wait); if (real) g.gain.value *= PUSH[id] ?? 1;
     if (!far) this.around(id, takes[k], g.gain.value, t, r);
     if (id === 'boom' && this.real.has('shotgun')) { this.layer('shotgun', 0.42, 1.1, 2600, g); this.layer('lmg', 0.55, 0.7, 3800, g); } else if (id === 'launcher' && this.real.has('shotgun')) this.layer('shotgun', 0.62, 0.6, 1500, g);

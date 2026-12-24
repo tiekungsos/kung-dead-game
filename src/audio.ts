@@ -2,6 +2,7 @@
 import type { Vector3 } from 'three';
 import { GunSound } from './gunsound';
 import { Score, type Mood } from './score';
+import { KINDS, type Kind } from './horde';
 import type { GunId } from './guns';
 import { FOLEY, voice, type Cry } from './foley';
 
@@ -11,26 +12,28 @@ export class Sound {
   private ear = { x: 0, z: 0, yaw: 0 };
   private voices = 0; score: Score | null = null; private tune = 0.8; private engine: { o: OscillatorNode[]; n: AudioBufferSourceNode; f: BiquadFilterNode; g: GainNode; kind: string } | null = null; private nextOdd = 6;
 
-  private bed: { g: GainNode; f: BiquadFilterNode; city: GainNode; recorded: boolean } | null = null;
+  private bed: { g: GainNode; f: BiquadFilterNode; city: GainNode; indoor: GainNode; recorded: boolean } | null = null;
   /** Keep rain intensity and indoor shelter independent of asset load order. */
   rain(k: number, inside: boolean) {
     if (!this.bed || !this.ctx) return;
-    const t = this.ctx.currentTime, { g, f, city, recorded } = this.bed;
+    const t = this.ctx.currentTime, { g, f, city, indoor, recorded } = this.bed;
     g.gain.setTargetAtTime((recorded ? 0.18 : 0.045) * Math.min(1, k * 1.3) * (inside ? 0.6 : 1), t, 0.8);
     f.frequency.setTargetAtTime(inside ? 900 : recorded ? 10500 : 1700 + 1200 * k, t, 0.8);
+    indoor.gain.setTargetAtTime(inside ? 0.1 : 0, t, 0.55);
     city.gain.setTargetAtTime(inside ? 0.035 : 0.085, t, 0.8);
   }
   private street(c: AudioContext) {
-    const g = c.createGain(), city = c.createGain(), f = c.createBiquadFilter();
-    g.gain.value = city.gain.value = 0;
+    const g = c.createGain(), city = c.createGain(), indoor = c.createGain(), f = c.createBiquadFilter();
+    g.gain.value = city.gain.value = indoor.gain.value = 0;
     f.type = 'bandpass'; f.frequency.value = 2600; f.Q.value = 0.4;
-    f.connect(g).connect(this.out); city.connect(this.out);
-    const bed = { g, city, f, recorded: false };
+    f.connect(g).connect(this.out); city.connect(this.out); indoor.connect(this.out);
+    const bed = { g, city, indoor, f, recorded: false };
     this.bed = bed;
     const loop = (buffer: AudioBuffer, to: AudioNode) => {
       const source = c.createBufferSource();
       source.buffer = buffer; source.loop = true; source.connect(to); source.start();
     };
+    void this.fetch('sfx/indoor.mp3').then(b => { if (b) loop(b, indoor); });
     void this.fetch('sfx/city.mp3').then(b => { if (b) loop(b, city); });
     void this.fetch('sfx/rain.mp3').then(b => {
       if (b) { bed.recorded = true; f.type = 'lowpass'; }
@@ -44,9 +47,22 @@ export class Sound {
     this.noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
     const d = this.noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     this.street(c);
-    for (const key of ['zombie', 'boss', 'ghost', 'combat', 'thunder']) {
-      void this.fetch(`sfx/${key}.mp3`).then(b => { if (b) this.takes.set(key, [b]); });
-    }
+    // Bound the download and decode queue on mobile. Each effect has a local fallback.
+    const queue = [
+      'zombie', 'boss', 'ghost', 'combat', 'thunder', 'jump', 'land', 'med', 'hurt',
+      'boot', 'wade', 'gear', 'magin', 'boltback', 'metal', 'wood', 'rubble', 'shatter',
+      'fire', 'arc', 'crossbow', 'saw', 'flamer', ...KINDS.filter(k => k !== 'drowned' && k !== 'swimmer'),
+    ];
+    const load = async () => {
+      for (let key; (key = queue.shift());) {
+        const buffer = await this.fetch(`sfx/${key}.mp3`);
+        if (!buffer) continue;
+        const takes = this.takes.get(key);
+        if (takes) takes.push(buffer);
+        else this.takes.set(key, [buffer]);
+      }
+    };
+    for (let i = 0; i < 4; i++) void load();
     // Low drone
     for (const hz of [38.9, 39.1]) { // the note the music stands on
       const o = c.createOscillator(); o.frequency.value = hz; const q = c.createGain(); q.gain.value = 0.018; o.connect(q).connect(this.out); o.start(); }
@@ -91,8 +107,17 @@ export class Sound {
     this.voices++;
     s.onended = () => this.voices--;
   }
+  private nextFire = 0;
   /** Fire snapping, at `d` metres. */
-  crackle(d: number) { if (!this.ctx || d > 16) return; const n = this.at(null, 0.16 / (1 + (d / 5) ** 2)); if (n) { this.burst(n, 'bandpass', 1400 + Math.random() * 3000, 700, 0.02 + Math.random() * 0.04, 1); if (Math.random() < 0.3) this.burst(n, 'lowpass', 420, 160, 0.4, 0.7); } }
+  crackle(d: number) {
+    if (!this.ctx || d > 16) return;
+    if (this.takes.has('fire')) {
+      if (this.ctx.currentTime >= this.nextFire) {
+        this.sample('fire', null, 0.32 / (1 + (d / 5) ** 2));
+        this.nextFire = this.ctx.currentTime + 1.2;
+      }
+      return;
+    } const n = this.at(null, 0.16 / (1 + (d / 5) ** 2)); if (n) { this.burst(n, 'bandpass', 1400 + Math.random() * 3000, 700, 0.02 + Math.random() * 0.04, 1); if (Math.random() < 0.3) this.burst(n, 'lowpass', 420, 160, 0.4, 0.7); } }
   /** The mains failing: a relay slams, the hum winds down. */
   powerDown() { const n = this.at(null, 0.5); if (!n) return; this.burst(n, 'lowpass', 900, 70, 0.35, 1); this.tone(n, 'sine', 50, 21, 2.2, 0.5); this.tone(n, 'sawtooth', 100, 30, 1.4, 0.12); }
   powerUp() { const n = this.at(null, 0.3); if (!n) return; for (let i = 0; i < 5; i++) this.burst(n, 'highpass', 5200, 3000, 0.03, 0.5, i * 0.09 + Math.random() * 0.05); this.tone(n, 'square', 100, 100, 0.5, 0.06); }
@@ -116,8 +141,10 @@ export class Sound {
   /** An engine that keeps running while it is held: the chainsaw's two-stroke or the minigun's motor. `k` is throttle, 0 to 1. */
   motor(kind: 'saw' | 'spin' | null, k: number) {
     if (!this.ctx) return; const c = this.ctx, t = c.currentTime; if (this.engine && this.engine.kind !== kind) { const e = this.engine; e.g.gain.setTargetAtTime(0, t, 0.08); for (const o of [...e.o, e.n]) o.stop(t + 0.5); this.engine = null; } if (!kind) return;
-    if (!this.engine) { const g = c.createGain(), f = c.createBiquadFilter(), n = c.createBufferSource(), sh = c.createWaveShaper(), cv = new Float32Array(257); for (let i = 0; i < 257; i++) cv[i] = Math.tanh((i / 128 - 1) * 3.5); sh.curve = cv; g.gain.value = 0; f.type = kind === 'saw' ? 'lowpass' : 'bandpass'; f.Q.value = 1.2; n.buffer = this.noise; n.loop = true; const ng = c.createGain(); ng.gain.value = kind === 'saw' ? 0.35 : 0.5; n.connect(ng).connect(sh); const o = (kind === 'saw' ? ['sawtooth', 'square', 'sawtooth'] : ['triangle', 'sawtooth']).map((w, i) => { const q = c.createOscillator(); q.type = w as OscillatorType; const m = c.createGain(); m.gain.value = 0.5 / (i + 1); q.connect(m).connect(sh); q.start(); return q; }); sh.connect(f).connect(g).connect(this.out); n.start(); this.engine = { o, n, f, g, kind }; }
-    const e = this.engine, wob = 1 + (Math.random() - 0.5) * (kind === 'saw' ? 0.09 : 0.01), hz = (kind === 'saw' ? 34 + 92 * k : 60 + 420 * k) * wob; e.o.forEach((o, i) => o.frequency.setTargetAtTime(hz * [1, 0.5, 2.02][i], t, 0.03)); e.f.frequency.setTargetAtTime(kind === 'saw' ? 700 + 3000 * k : 500 + 1500 * k, t, 0.05); e.g.gain.setTargetAtTime(kind === 'saw' ? 0.07 + 0.2 * k : 0.13 * k, t, 0.05);
+    if (!this.engine) { const g = c.createGain(), f = c.createBiquadFilter(), n = c.createBufferSource(), sh = c.createWaveShaper(), cv = new Float32Array(257); for (let i = 0; i < 257; i++) cv[i] = Math.tanh((i / 128 - 1) * 3.5); sh.curve = cv; g.gain.value = 0; f.type = kind === 'saw' ? 'lowpass' : 'bandpass'; f.Q.value = 1.2; const saw = kind === 'saw' && this.takes.get('saw')?.[0];
+    n.buffer = saw || this.noise; n.loop = true;
+    const ng = c.createGain(); ng.gain.value = kind === 'saw' ? 0.35 : 0.5; n.connect(ng).connect(sh); const o = (kind === 'saw' ? ['sawtooth', 'square', 'sawtooth'] : ['triangle', 'sawtooth']).map((w, i) => { const q = c.createOscillator(); q.type = w as OscillatorType; const m = c.createGain(); m.gain.value = 0.5 / (i + 1); q.connect(m).connect(sh); q.start(); return q; }); sh.connect(f).connect(g).connect(this.out); n.start(); this.engine = { o, n, f, g, kind }; }
+    const e = this.engine, wob = 1 + (Math.random() - 0.5) * (kind === 'saw' ? 0.09 : 0.01), hz = (kind === 'saw' ? 34 + 92 * k : 60 + 420 * k) * wob; if (kind === 'saw') e.n.playbackRate.setTargetAtTime(0.72 + k * 0.4, t, 0.04); e.o.forEach((o, i) => o.frequency.setTargetAtTime(hz * [1, 0.5, 2.02][i], t, 0.03)); e.f.frequency.setTargetAtTime(kind === 'saw' ? 700 + 3000 * k : 500 + 1500 * k, t, 0.05); e.g.gain.setTargetAtTime(kind === 'saw' ? 0.07 + 0.2 * k : 0.13 * k, t, 0.05);
   }
   /** Every throat at once: a low hum while they stand frozen, then the scream that lets them go. */
   chorus(ps: Vector3[], loud: boolean) { ps.slice(0, 7).forEach((p, i) => setTimeout(() => this.sample(loud ? 'rage' : 'groan', p, loud ? 1.3 : 0.9, 30, loud ? 0.8 + i * 0.12 : 0.34 + i * 0.035), i * (loud ? 45 : 260))); const n = this.at(null, loud ? 0.5 : 0.32); if (!n) return; if (loud) { for (const f of [311, 330, 466, 494, 1244]) this.tone(n, 'sawtooth', f * 0.7, f * 1.06, 1.5, 0.11); this.burst(n, 'bandpass', 900, 4200, 1.1, 0.5); this.tone(n, 'sine', 52, 30, 1.6, 0.9); } else for (const f of [58, 61.5, 87, 92.3, 1310]) this.tone(n, 'triangle', f, f * 1.03, 4.6, f > 1000 ? 0.03 : 0.42); }
@@ -156,24 +183,36 @@ export class Sound {
     const g = c.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len); o.connect(g).connect(to); o.start(t); o.stop(t + len); this.voices++; o.onended = () => this.voices--;
   }
 
-  shot(id: GunId) { if (!this.ctx) return; if (id === 'flamer') { const n = this.at(null, 0.42); if (n) { this.burst(n, 'bandpass', 900 + Math.random() * 500, 420, 0.13, 0.7); this.burst(n, 'lowpass', 260, 120, 0.16, 0.8); } return; } if (id === 'arc') { const n = this.at(null, 0.8); if (n) { this.burst(n, 'highpass', 6500, 1800, 0.22, 1); for (let i = 0; i < 5; i++) this.tone(n, 'square', 160 + Math.random() * 240, 60, 0.07, 0.3, i * 0.035); this.tone(n, 'sine', 90, 34, 0.5, 0.7); } return; } if (id === 'saw') return; if (id === 'crossbow') { this.sample('twang', null, 0.8); return; } this.guns.play(id === 'minigun' ? 'lmg' : (id as 'rifle')); }
+  shot(id: GunId) {
+    if (!this.ctx) return;
+    if ((id === 'arc' || id === 'flamer' || id === 'crossbow') && this.takes.has(id)) {
+      this.sample(id, null, id === 'flamer' ? 0.32 : 0.95);
+      return;
+    }
+    if (id === 'flamer') { const n = this.at(null, 0.42); if (n) { this.burst(n, 'bandpass', 900 + Math.random() * 500, 420, 0.13, 0.7); this.burst(n, 'lowpass', 260, 120, 0.16, 0.8); } return; } if (id === 'arc') { const n = this.at(null, 0.8); if (n) { this.burst(n, 'highpass', 6500, 1800, 0.22, 1); for (let i = 0; i < 5; i++) this.tone(n, 'square', 160 + Math.random() * 240, 60, 0.07, 0.3, i * 0.035); this.tone(n, 'sine', 90, 34, 0.5, 0.7); } return; } if (id === 'saw') return; if (id === 'crossbow') { this.sample('twang', null, 0.8); return; } this.guns.play(id); }
   /** Somebody else's rifle. */
-  shotAt(p: Vector3, id: GunId = 'rifle') { if (!this.ctx) return; if (id === 'crossbow') { this.sample('twang', p, 0.5, 10); return; } if (id === 'flamer' || id === 'arc' || id === 'saw') return; const own = id === 'minigun' ? 'lmg' : id; const dx = p.x - this.ear.x, dz = p.z - this.ear.z, d = Math.hypot(dx, dz) || 1; this.guns.play(own, 0.55 / (1 + (d / 14) ** 1.5), ((dx * Math.cos(this.ear.yaw) - dz * Math.sin(this.ear.yaw)) / d) * 0.7, Math.min(1, d / 40)); }
+  shotAt(p: Vector3, id: GunId = 'rifle') {
+    if (!this.ctx) return;
+    if (id === 'arc' || id === 'flamer' || id === 'saw' || id === 'crossbow') {
+      this.sample(id === 'crossbow' && !this.takes.has(id) ? 'twang' : id, p, id === 'flamer' || id === 'saw' ? 0.2 : 0.6, 16);
+      return;
+    }
+     const dx = p.x - this.ear.x, dz = p.z - this.ear.z, d = Math.hypot(dx, dz) || 1; this.guns.play(id, 0.55 / (1 + (d / 14) ** 1.5), ((dx * Math.cos(this.ear.yaw) - dz * Math.sin(this.ear.yaw)) / d) * 0.7, Math.min(1, d / 40)); }
   /** Air parted by something heavy, and what it does when it lands. */
   whoosh(heavy: number) { const n = this.at(null, 0.4 + heavy * 0.25); if (n) this.burst(n, 'bandpass', 420 + 500 * (1 - heavy), 1500 - 700 * heavy, 0.2 + heavy * 0.1, 0.8, 0.05); }
   thwack(p: Vector3, blade: boolean) { this.sample(this.takes.has('combat') ? 'combat' : 'flesh', p, 1, 10); this.sample('gore', p, blade ? 0.7 : 0.45, 10); const n = this.at(p, 0.9, 9); if (n) { this.tone(n, 'sine', blade ? 130 : 95, 45, 0.12, 0.9); this.burst(n, blade ? 'highpass' : 'lowpass', blade ? 3600 : 900, blade ? 1500 : 160, 0.07, 0.6); } }
   clang(p: Vector3) { this.sample('steel', p, 0.6, 11); }
   glass(p: Vector3) { this.sample('shatter', p, 0.9, 18); }
-  pickup(k: 'ammo' | 'med' | 'arm') { this.sample(k === 'ammo' ? 'magin' : k === 'med' ? 'cloth' : 'gear', null, 0.8); if (k === 'med') this.sample('gear', null, 0.4); }
+  pickup(k: 'ammo' | 'med' | 'arm') { this.sample(k === 'ammo' ? 'magin' : k === 'med' ? (this.takes.has('med') ? 'med' : 'cloth') : 'gear', null, 0.8); if (k === 'med') this.sample('gear', null, 0.4); }
   casing(p: Vector3, wet: boolean, shell: boolean) { const n = this.at(p, wet ? 0.05 : 0.1, 6); if (!n) return; if (wet) { this.burst(n, 'bandpass', 1500, 900, 0.05, 1); return; } this.sample(shell ? 'hull' : 'brass', p, 0.3, 7); }
   /** What a round does to what it hits; at a flat angle it may sing off into the night. */
-  impact(p: Vector3, on: string, flat = 0) { this.sample(on === 'metal' ? (Math.random() < 0.6 ? 'sheet' : 'steel') : on === 'wood' ? 'wood' : on === 'brick' ? 'brick' : on === 'glass' ? 'shatter' : 'stone', p, on === 'metal' ? 0.62 : 0.6, 14); if (on !== 'wood' && on !== 'glass' && Math.random() < 0.05 + flat * 0.4) this.sample('ric', p, 0.5, 20, 0.85 + Math.random() * 0.4); }
+  impact(p: Vector3, on: string, flat = 0) { this.sample(on === 'metal' && this.takes.has('metal') ? 'metal' : on === 'metal' ? (Math.random() < 0.6 ? 'sheet' : 'steel') : on === 'wood' ? 'wood' : on === 'brick' ? 'brick' : on === 'glass' ? 'shatter' : 'stone', p, on === 'metal' ? 0.62 : 0.6, 14); if (on !== 'wood' && on !== 'glass' && Math.random() < 0.05 + flat * 0.4) this.sample('ric', p, 0.5, 20, 0.85 + Math.random() * 0.4); }
   break(p: Vector3, how: 'glass' | 'wood' | 'plastic' | 'foam' | 'metal' | 'wall') { if (how === 'wall') { this.sample('rubble', p, 1.5, 26); this.sample('brick', p, 1, 20, 0.7); } else if (how === 'glass') this.sample('shatter', p, 0.95, 18); else if (how === 'wood') { this.sample('wood', p, 1, 15, 0.8); this.sample('wood', p, 0.6, 15, 1.4); } else if (how === 'metal') this.sample('sheet', p, 0.8, 15, 0.8); else if (how === 'foam') { this.sample('foam', p, 0.9, 12); this.sample('foam', p, 0.6, 12, 1.4); } else { this.sample('tub', p, 0.95, 14, 0.9); this.sample('wood', p, 0.45, 12, 1.7); } }
   /** Somebody crying, round a corner, who has been under water for a week. */
   /** The weeping woman: recorded crying, her scream, what she does when she is hurt, when she goes, and the laugh. */
   weep(p: Vector3, vol = 1) { this.sample('weep', p, 1.15 * vol, 26); }
   apparition(p: Vector3) { this.sample(this.takes.has('ghost') ? 'ghost' : 'wail', p, 0.8, 28); }
-  shriek(p: Vector3) { this.sample('shriek', p, 1.55, 44); }
+  shriek(p: Vector3) { this.sample(this.takes.has('siren') ? 'siren' : 'shriek', p, 1.55, 44); }
   wail(p: Vector3) { this.sample('wail', p, 1.1, 24); }
   fade(p: Vector3) { this.sample('fade', p, 1.4, 34); }
   giggle(p: Vector3) { this.sample('laugh', p, 1.1, 20); }
@@ -202,11 +241,16 @@ export class Sound {
     if (this.takes.has('thunder')) { this.sample('thunder', null, 1.1, 14, 1, 0, 0.55); return; }
     const n = this.at(null, 0.6); if (n) for (let i = 0; i < 4; i++) this.burst(n, 'lowpass', 420, 40, 1.8, 0.7 - i * 0.12, 0.5 + i * 0.38 + Math.random() * 0.2); }
   shock(p: Vector3) { const n = this.at(p, 0.8, 24); if (n) for (let i = 0; i < 14; i++) { this.tone(n, 'square', 90 + Math.random() * 60, 60, 0.1, 0.22, i * 0.16); this.burst(n, 'highpass', 4000, 2500, 0.07, 0.4, i * 0.16 + Math.random() * 0.1); } }
-  groan(p: Vector3, fast: boolean, pitch = 1) { this.cry(p, fast ? 'rage' : 'groan', pitch); }
+  groan(p: Vector3, fast: boolean, pitch = 1, kind?: Kind) {
+    if (kind && this.takes.has(kind) && Math.random() < 0.6) {
+      this.sample(kind, p, fast ? 0.85 : 0.6, fast ? 16 : 12, Math.min(1.2, Math.max(0.8, pitch)));
+    } else this.cry(p, fast ? 'rage' : 'groan', pitch);
+  }
   /** A light thing knocked about. */
   knock(p: Vector3, how: string, v: number) { const k = Math.min(1, v / 5); const own = ({ hollow: 'tub', soft: 'foam', metal: 'bottle', can: 'can', wood: 'wood', glass: 'can' } as Record<string, string>)[how]; if (own) { this.sample(own, p, 0.12 + 0.5 * k, 12, 1.08 - 0.12 * k, 1500 + 9000 * k); return; } const n = this.at(p, 0.1 + 0.4 * k, 11); if (!n) return; if (how === 'metal') { for (const [f, g] of [[390, 0.5], [1130, 0.3], [2470, 0.16]]) this.tone(n, 'sine', f * (0.94 + Math.random() * 0.12), f * 0.985, 0.1 + 0.28 * k, g); this.burst(n, 'highpass', 2600, 1400, 0.02, 0.5); } else if (how === 'hollow') { this.tone(n, 'triangle', 250 + Math.random() * 120, 170, 0.06, 0.55); this.burst(n, 'bandpass', 900 + Math.random() * 500, 420, 0.05, 0.9); } else this.burst(n, 'lowpass', 700, 160, 0.09, 1); }
   thud(p: Vector3) { const n = this.at(p, 1.1, 16); if (n) { this.tone(n, 'sine', 62, 26, 0.4, 1); this.burst(n, 'lowpass', 300, 50, 0.3, 0.7); } }
-  roar(p: Vector3) {
+  roar(p: Vector3, kind?: Kind) {
+    if (kind && this.takes.has(kind)) { this.sample(kind, p, 1, 42); return; }
     if (this.takes.has('boss')) { this.sample('boss', p, 0.85, 42); return; }
     this.sample('groan', p, 1.6, 42, 0.52); this.sample('rage', p, 1.3, 42, 0.45); const n = this.at(p, 0.8, 40); if (n) this.tone(n, 'sine', 58, 29, 1.8, 0.8); }
   /** Three charms held out; one taken; something well done. */
@@ -222,10 +266,10 @@ export class Sound {
   swish(p: Vector3) { const n = this.at(p, 0.9, 24); if (n) this.burst(n, 'bandpass', 260, 900, 0.36, 1); }
   crumble(p: Vector3) { this.sample('rubble', p, 1.3, 30, 0.9); this.sample('brick', p, 0.8, 22, 0.8); }
   /** The hungry one has a mouth like a needle's eye: all that gets out is a whistle. */
-  pipe(p: Vector3) { const n = this.at(p, 0.34, 60); if (!n) return; for (const [f, g, d] of [[1420, 1, 0], [1431, 0.8, 0.02], [2130, 0.3, 0.05]] as const) { this.tone(n, 'sine', f, f * 1.32, 0.55, g, d); this.tone(n, 'sine', f * 1.32, f * 0.56, 1.5, g, d + 0.5); } this.burst(n, 'bandpass', 1700, 900, 1.9, 0.5); this.sample('wail', p, 0.7, 44, 1.5); }
+  pipe(p: Vector3) { if (this.takes.has('pret')) { this.sample('pret', p, 0.85, 60); return; } const n = this.at(p, 0.34, 60); if (!n) return; for (const [f, g, d] of [[1420, 1, 0], [1431, 0.8, 0.02], [2130, 0.3, 0.05]] as const) { this.tone(n, 'sine', f, f * 1.32, 0.55, g, d); this.tone(n, 'sine', f * 1.32, f * 0.56, 1.5, g, d + 0.5); } this.burst(n, 'bandpass', 1700, 900, 1.9, 0.5); this.sample('wail', p, 0.7, 44, 1.5); }
   slime(p: Vector3) { this.sample('gore', p, 1.1, 26, 0.5); const n = this.at(p, 0.8, 30); if (n) for (let i = 0; i < 6; i++) this.tone(n, 'sine', 90 + Math.random() * 90, 40 + Math.random() * 30, 0.14, 0.7, i * 0.09 + Math.random() * 0.04); this.sample('groan', p, 1.1, 34, 0.5); }
   metal(p: Vector3) { this.sample('sheet', p, 1.4, 30, 0.8); this.sample('steel', p, 1, 26, 0.7); this.sample('shatter', p, 0.5, 18); }
-  scream(p: Vector3) { this.sample('rage', p, 1.2, 20, 1.3); this.sample('rage', p, 0.7, 20, 1.62); }
+  scream(p: Vector3, kind?: Kind) { if (kind && this.takes.has(kind)) { this.sample(kind, p, 1, 20); return; } this.sample('rage', p, 1.2, 20, 1.3); this.sample('rage', p, 0.7, 20, 1.62); }
   scuttle(p: Vector3) { const n = this.at(p, 0.5, 12); if (n) for (let i = 0; i < 6; i++) this.burst(n, 'bandpass', 3200, 2200, 0.025, 0.7, i * 0.07 + Math.random() * 0.03); }
   /** A recording by its address; null when it is not there or cannot be read. */
   async fetch(url: string): Promise<AudioBuffer | null> { for (let i = 0; i < 40 && !this.ctx; i++) await new Promise((r) => setTimeout(r, 250)); if (!this.ctx) return null; try { const r = await fetch(url); return r.ok && !/html/.test(r.headers.get('content-type') ?? '') ? await this.ctx.decodeAudioData(await r.arrayBuffer()) : null; } catch { return null; } }
@@ -242,8 +286,13 @@ export class Sound {
   }
   splash(p: Vector3 | null, v = 0.2) { const n = this.at(p, v); if (n) this.burst(n, 'bandpass', 700, 1700, 0.22, 1); }
   /** One stride: boot or water, then the kit shifting on the body. */
+  jump() { this.sample(this.takes.has('jump') ? 'jump' : 'gear', null, 0.5); }
+  land(wet: boolean) {
+    if (wet || !this.takes.has('land')) this.step(wet, 1);
+    else this.sample('land', null, 0.55);
+  }
   step(wet: boolean, hard: number) { this.sample(wet ? 'wade' : 'boot', null, (wet ? 0.3 : 0.26) * (0.6 + hard * 0.6)); this.sample('gear', null, 0.1 + hard * 0.16); }
-  hurt() { const n = this.at(null, 0.6); if (n) { this.burst(n, 'lowpass', 500, 80, 0.2, 1); this.tone(n, 'sine', 120, 50, 0.2, 1); } }
+  hurt() { if (this.takes.has('hurt')) { this.sample('hurt', null, 0.7); return; } const n = this.at(null, 0.6); if (n) { this.burst(n, 'lowpass', 500, 80, 0.2, 1); this.tone(n, 'sine', 120, 50, 0.2, 1); } }
   click() { this.sample('dry', null, 0.6); }
   alarm() { const n = this.at(null, 0.28); if (n) for (let i = 0; i < 6; i++) this.tone(n, 'square', i % 2 ? 520 : 680, i % 2 ? 500 : 660, 0.38, 0.4, i * 0.4); }
   chime() { const n = this.at(null, 0.35); if (n) [523, 659, 784].forEach((f, i) => this.tone(n, 'triangle', f, f, 0.35, 0.7, i * 0.1)); }
