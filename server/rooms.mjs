@@ -83,13 +83,17 @@ async function enter(sock, m) {
   let room = rooms.get('#' + session.sessionId); if (!room) { room = new Room('#' + session.sessionId, false, session); rooms.set(room.id, room); }
   const seat = [...room.seats.values()].find((s) => s.user === player.userId); if (!seat) return refuse(sock, WHY.not_in_match); sit(sock, room, seat, m);
 }
+function publicRooms() {
+  return [...rooms.values()].filter(r => r.open && !r.session && !r.started && r.seats.size < SEATS && r.seats.get(r.leader)?.sock)
+    .sort((a, b) => b.seats.size - a.seats.size);
+}
 function join(sock, m) {
   if (sock.busy) return; if (platform) { sock.busy = true; return void enter(sock, m).catch((e) => { log('[join] ' + e.message); refuse(sock, WHY.server); }); }
   if (m.how === 'naka') return refuse(sock, both('This server is not connected to NAKALITE yet', 'เซิร์ฟเวอร์นี้ยังไม่ได้ต่อกับ NAKALITE'));
   const name = clean(m.name) || 'Survivor ' + crypto.randomInt(100, 1000); let room = null;
   if (m.how === 'back' || m.how === 'code') { room = rooms.get(String(m.code ?? '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4)); if (!room) return refuse(sock, both('Room not found.', 'ไม่พบห้องนี้')); }
-  else if (m.how === 'quick') room = [...rooms.values()].filter((r) => r.open && !r.started && r.seats.size < SEATS).sort((a, b) => b.seats.size - a.seats.size)[0];
-  if (!room) { if (rooms.size > 400) return refuse(sock, both('The server is full. Please try again.', 'เซิร์ฟเวอร์เต็ม ลองใหม่อีกครั้ง')); room = new Room(code(), m.how === 'quick'); rooms.set(room.id, room); }
+  else if (m.how === 'quick') room = publicRooms()[0];
+  if (!room) { if (rooms.size > 400) return refuse(sock, both('The server is full. Please try again.', 'เซิร์ฟเวอร์เต็ม ลองใหม่อีกครั้ง')); room = new Room(code(), m.how === 'quick' || m.how === 'public'); rooms.set(room.id, room); }
   let seat = typeof m.key === 'string' ? [...room.seats.values()].find((s) => s.key === m.key) : null;
   if (!seat) { if (room.started) return refuse(sock, both('This room has already started.', 'ห้องนี้เริ่มเล่นไปแล้ว')); if (room.seats.size >= SEATS) return refuse(sock, both(`This room is full (${SEATS} players).`, `ห้องเต็ม ${SEATS} คนแล้ว`)); let id = 1; while (room.seats.has(id)) id++; seat = { id, key: token(), ready: false, hero: 'rescue', name: '', came: false, sock: null }; room.seats.set(id, seat); }
   if (!(seat.name && !m.name)) seat.name = name; sit(sock, room, seat, m);
@@ -109,6 +113,11 @@ function hear(sock, data, binary) {
   const { room, seat } = sock;
   if (binary) { if (!room || seat.sock !== sock || data.length < 2) return; const b = Buffer.from(data); b[1] = seat.id; if (b[0] === 1 && room.leader !== seat.id) return; watch(room, seat, b); for (const p of room.seats.values()) if (p !== seat && p.sock) send(p.sock, b); return; }
   let m; try { m = JSON.parse(data.toString()); } catch { return; } if (!m || typeof m !== 'object' || typeof m.t !== 'string') return;
+  if (!room && m.t === 'list' && !platform && !sock.listed) {
+    sock.listed = true;
+    const list = publicRooms().map(r => ({ code: r.id, host: r.seats.get(r.leader).name, players: r.seats.size, capacity: SEATS }));
+    return send(sock, JSON.stringify({ t: 'list', list }));
+  }
   if (!room) { if (m.t === 'join') join(sock, m); return; } if (seat.sock !== sock) return;
   if (m.t === 'ping') return send(sock, JSON.stringify({ t: 'pong', at: m.at }));
   if (m.t === 'me') { if (HEROES.includes(m.hero)) seat.hero = m.hero; if (GUNS.includes(m.gun)) seat.gun = m.gun; seat.picked = !!m.picked; if (m.name && !room.session) seat.name = clean(m.name) || seat.name; seat.ready = !!m.ready; if (isMode(m.vote) || m.vote === '') seat.vote = m.vote; seat.loaded = !!m.loaded || seat.loaded; return room.tell(); }

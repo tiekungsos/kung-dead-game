@@ -14,6 +14,23 @@ const KEY = (code: string) => 'kd.seat.' + code;
 /** The line sits next to the page's own folder, so the game works from a domain's root and under /games/<id>/ alike. */
 export function wsUrlFor(page: string) { const u = new URL('ws', page); u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:'; return u.href; }
 
+const endpoint = () => (import.meta.env.VITE_WS_URL as string | undefined) || wsUrlFor(location.href);
+interface Listing { code: string; host: string; players: number; capacity: number }
+export function publicRooms(): Promise<Listing[]> {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(endpoint());
+    const fail = () => { reject(new Error('Lobby unavailable')); ws.close(); };
+    const timer = setTimeout(fail, 6000);
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'list' }));
+    ws.onmessage = e => {
+      const m = JSON.parse(e.data);
+      if (m.t === 'list' && Array.isArray(m.list)) resolve(m.list);
+      ws.close();
+    };
+    ws.onclose = () => { clearTimeout(timer); reject(new Error('Lobby closed')); };
+  });
+}
+
 export class Net {
   me = 0; room: Room | null = null; ping = 0; lost: Both | null = null; private ws: WebSocket | null = null; private tries = 0; private closed = false; sent = 0; heard = 0; score: Score | null = null; end: End | null = null; private pass: { token?: string; session: string } | null = null;
   on: (m: Msg) => void = () => {}; bytes: (from: number, kind: number, d: DataView) => void = () => {}; changed: () => void = () => {};
@@ -26,10 +43,10 @@ export class Net {
   seat(id: number) { return this.room?.seats.find((s) => s.id === id); }
 
   /** Sit down in a room: a code, a new one, or any that is waiting. Resolves once the room's seed is known. */
-  join(how: 'code' | 'new' | 'quick' | 'naka', code: string, name: string, hero: string, pass = this.pass): Promise<Room> {
+  join(how: 'code' | 'public' | 'new' | 'quick' | 'naka', code: string, name: string, hero: string, pass = this.pass): Promise<Room> {
     this.pass = pass; const seatOf = pass ? pass.session : code;
     return new Promise((ok, no) => {
-      const ws = (this.ws = new WebSocket((import.meta.env.VITE_WS_URL as string | undefined) || wsUrlFor(location.href))); ws.binaryType = 'arraybuffer'; let sat = false;
+      const ws = (this.ws = new WebSocket(endpoint())); ws.binaryType = 'arraybuffer'; let sat = false;
       const kept = seatOf && !/[?&]fresh/.test(location.search) && brief.getItem(KEY(seatOf)); const slow = setTimeout(() => { if (!sat) { this.closed = true; ws.close(); no(new Sorry(both('The room server is not answering', 'เซิร์ฟเวอร์ห้องไม่ตอบ'))); } }, pass ? 20000 : 9000);
       ws.onopen = () => { this.tries = 0; this.send({ t: 'join', how: pass ? 'naka' : kept ? 'back' : how, code, name, hero, key: kept || undefined, ...pass }); };
       ws.onmessage = (e) => {

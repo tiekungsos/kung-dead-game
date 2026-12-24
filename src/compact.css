@@ -1,0 +1,181 @@
+body.t #task { pointer-events:auto; touch-action:manipulation; }
+body.t #task:not(.words) p { pointer-events:none; }
+@media (max-height:500px) and (min-aspect-ratio:1/1) {
+  html:not(.naka) .pick [data-step="0"] #modes { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:4px; }
+  html:not(.naka) .pick #modes button { min-width:0; font-size:12px; white-space:normal; line-height:1.1; align-content:start; }
+  html:not(.naka) .pick #modes button img { height:30px; max-width:100%; }
+  html:not(.naka) .pick #ask { font-size:15px; }
+  html:not(.naka) .pick #walk { gap:8px; }
+  html:not(.naka) .pick #walk button { min-height:38px; }
+  html:not(.naka) .pick #choose { width:min(490px,calc(100vw - 2 * var(--edge) - 162px)); }
+  html:not(.naka) .pick :is(#multi,#go:not(:disabled)) { font-size:21px; }
+}
+@media (max-width:600px) and (max-aspect-ratio:1/1) {
+  .pick #choose { max-height:calc(100dvh - var(--foot) - 195px); overflow:auto; touch-action:pan-y; }
+  .pick #ask { font-size:17px; }
+  .pick #about { font-size:13px; line-height:1.3; }
+  .pick #modes button { font-size:13px; }
+  .pick #modes button img { height:34px; }
+  .pick #walk { gap:6px; }
+  .pick #walk li { flex:1; min-width:0; }
+  .pick #walk button { width:100%; min-height:44px; gap:3px; }
+  .pick #walk i { width:18px; height:18px; font-size:12px; }
+  .pick #walk .tick { width:12px; height:12px; }
+  .pick #walk span { font-size:12px; min-width:0; }
+  .pick #walk span b { font-size:13px; max-width:100%; }
+  .pick #go:not(:disabled) { font-size:26px; }
+  .pick nav { gap:12px; }
+  .pick nav button { font-size:14px; }
+}
+
+@media (max-width:1024px), (max-height:650px) {
+  body:not(.pick) {
+    --edge:max(12px,env(safe-area-inset-left),env(safe-area-inset-right));
+    --foot:max(10px,env(safe-area-inset-bottom));
+    --top:max(6px,env(safe-area-inset-top));
+    --piece:80px;
+    --radar:clamp(72px,21vmin,98px);
+  }
+  body #brief,body:not(.more) #slots,body:not(.more) #held,body:not(.more) #floor,body:not(.more) #task span { display:none; }
+  body.t #task,body #task { top:var(--top); gap:6px; min-height:44px; max-width:38vw; }
+  body #task img { width:29px; height:29px; }
+  body.t #task i,body #task i { font-size:22px; }
+  body.t #task b,body #task b { font-size:14px; white-space:normal; }
+  body.more #task span { display:block; font-size:12px; }
+  #pips { gap:4px; }
+  #pips u { width:5px; height:13px; }
+  body.t #steps,body #steps { display:block; top:calc(var(--top) + 55px); left:calc(var(--edge) + 62px); background:#071013d9; padding:6px 10px; max-width:42vw; border-left:2px solid var(--aim); }
+  #steps li { font-size:13px; gap:5px; padding:1px 0; }
+  #steps i { min-width:12px; }
+  body.t #race,body #race { top:calc(var(--top) + 7px); font-size:12px; gap:6px; }
+  body.t #race b,body #race b { font-size:17px; }
+  body #boss { top:calc(var(--top) + 28px); font-size:12px; width:26vw; }
+  body.t #map,body.t #map canvas,body #map,body #map canvas { width:var(--radar); }
+  body.t #map canvas,body #map canvas { height:var(--radar); }
+  body.t #map,body #map { top:var(--top); }
+  #money,#floor,#perf { font-size:12px; line-height:1.15; }
+  body.t #vital,body #vital { top:calc(var(--top) + 48px); bottom:auto; }
+  body.t #vital canvas,body #vital canvas { width:46px; height:69px; }
+  body.t #lives,body #lives { top:4px; bottom:auto; left:42px; gap:4px; flex-direction:column; }
+  body.t #lives img,body #lives img { width:15px; height:15px; }
+  body.t #tags,body #tags { left:0; bottom:auto; top:100%; }
+  #tags em,.mate,#goal span,#drop span,#gain span { font-size:12px; }
+  .mate i { height:2px; width:32px; left:-16px; }
+  #goal img { width:22px; height:22px; left:-11px; top:-14px; }
+  #goal span { top:9px; }
+  body #gain,body #feat,body #mend { font-size:14px; }
+  body #feat { top:calc(50% - 55px); }
+  body:not(.t) #slots { max-width:45vw; gap:5px; margin-bottom:4px; }
+  body:not(.t) #slots div { width:44px; }
+  body:not(.t) #slots img { height:16px; }
+  body #now { gap:8px; align-items:center; }
+  body #spare { font-size:15px; margin:0; padding:0; }
+  #now:not(.bare) #spare::before { content:'/ '; }
+  body #now.bare #spare { font-size:16px; }
+  body.t #ammo,body #ammo { font-size:26px; }
+  body.t #rounds,body #rounds { height:4px; margin-top:4px; max-width:110px; }
+  body #gun { font-size:12px; margin-bottom:2px; }
+  body.t #kit,body #kit { font-size:12px; gap:8px; margin:0 0 3px; }
+  body.t #kit img,body #kit img { width:18px; height:18px; }
+  #kit span { gap:2px; }
+  body.t #k-skill,body:not(.more) #kit kbd { display:none; }
+  #k-skill i { width:23px; height:23px; }
+  #k-skill svg { width:20px; height:20px; }
+  body #held { bottom:auto; top:calc(var(--top) + 54px); gap:5px; }
+  body #held svg { width:17px; height:17px; }
+  body #coach,body.t #say,body #say,body #sub,body #prompt { font-size:13px; line-height:1.3; max-width:min(43vw,380px); white-space:normal; text-align:center; }
+  body #coach,body.t #say,body #say { top:calc(var(--top) + 53px); bottom:auto; }
+  body #coach { gap:3px; }
+  body #coach p { font-size:13px; }
+  body #coach small { font-size:11px; }
+  body #coach div { min-height:0; }
+  body #coach kbd { font-size:12px; min-width:22px; height:20px; }
+  body #coach div>img { height:22px; }
+  body #coach::before { inset:-10px -16px; }
+  body.t #coach :is(div,small),body.more #coach,body.choosing #coach,#say[style*="opacity: 1"] ~ #coach { display:none; }
+  body #sub { bottom:calc(var(--foot) + 70px); }
+  body #prompt { top:58%; }
+  body.t #btns {
+    --right:max(8px,env(safe-area-inset-right));
+    --base:max(10px,env(safe-area-inset-bottom));
+  }
+  body.t #btns button,body.t #btns #bf {
+    width:var(--size,46px); height:var(--size,46px);
+    right:calc(var(--right) + var(--x) - var(--size,46px)/2);
+    bottom:calc(var(--base) + var(--y) - var(--size,46px)/2);
+    background-color:#09111480;
+    box-shadow:inset 0 0 0 1px #eef1ec40,0 1px 4px #0003;
+  }
+  body.t #btns svg { width:22px; height:22px; }
+  body.t #btns img { width:26px; height:26px; }
+  body.t #btns #bf {
+    --x:107px; --y:99px; --size:84px;
+    background:#241b0e80;
+    box-shadow:inset 0 0 0 2px #ffbf60, inset 0 0 18px #ffb54542,0 1px 6px #0006;
+  }
+  body.t #btns #bf svg { width:37px; height:37px; }
+  body.t #btns :is(#ba,#bj) { --size:54px; box-shadow:inset 0 0 0 1.5px #eef1ec99; }
+  body.t #btns :is(#ba,#bj) svg { width:27px; height:27px; }
+  #ba { --x:179px; --y:128px; }
+  #bj { --x:35px; --y:137px; }
+  #bc { --x:28px; --y:73px; }
+  #br { --x:74px; --y:28px; --size:50px; }
+  #bm { --x:140px; --y:27px; }
+  #bw { --x:202px; --y:48px; }
+  #bg { --x:238px; --y:102px; }
+  #bz { --x:209px; --y:183px; --size:50px; }
+  #be { --x:110px; --y:181px; --size:54px; }
+  body.t #btns :is(#bv,#bp) {
+    --size:44px;
+    top:var(--top); bottom:auto; left:auto;
+    right:calc(var(--edge) + var(--radar) + var(--offset,0px));
+    background-color:#07101445;
+    box-shadow:none;
+  }
+  #bv { --offset:50px; }
+  body.t #btns #bh { left:var(--edge); right:auto; top:calc(var(--top) + 124px); bottom:auto; }
+  body.t #btns #be { background-color:var(--aim); }
+  body.t #btns #bz.on { box-shadow:0 0 0 3px var(--aim); }
+  body.t #btns button:active,body.t #btns #bf:active { background:var(--ink); }
+  body.t #btns button:active svg { stroke:var(--deep); }
+}
+@media (max-width:1024px) and (max-aspect-ratio:1/1) {
+  body.t #task,body #task { max-width:calc(100vw - var(--radar) - 2 * var(--edge) - 8px); width:auto!important; }
+  body.t #race,body #race { top:calc(var(--top) + 45px); }
+  body.t #vital,body #vital { top:calc(var(--top) + 68px); }
+  body.t #steps,body #steps { top:calc(var(--top) + 79px); max-width:54vw; }
+  body.t #boss,body #boss { top:calc(var(--top) + 94px); bottom:auto; width:44vw; }
+  body #coach,body.t #say,body #say { top:25%; max-width:65vw; }
+  body #sub { bottom:36%; max-width:76vw; }
+  body.t #arms { bottom:var(--foot); }
+  body.t #kit { position:static; flex-direction:row; }
+  body.t #btns :is(#bv,#bp) { top:calc(var(--top) + var(--radar) + 26px); right:calc(var(--edge) + var(--offset,0px)); }
+  body.t #btns #bh { top:calc(var(--top) + 146px); }
+  body.t #btns #bf { --x:88px; --y:111px; --size:78px; }
+  body.t #btns :is(#ba,#bj) { --size:50px; }
+  #ba { --x:152px; --y:153px; }
+  #bj { --x:28px; --y:164px; }
+  #bc { --x:24px; --y:79px; }
+  #br { --x:57px; --y:27px; }
+  #bm { --x:122px; --y:40px; }
+  #bw { --x:157px; --y:91px; }
+  #be { --x:92px; --y:190px; }
+  #bg { --x:40px; --y:227px; }
+  #bz { --x:155px; --y:220px; }
+  body.t #piece { max-width:54px; }
+}
+@media (max-width:760px) and (min-aspect-ratio:1/1) {
+  body.t #arms { left:42%; }
+  body.t #sub { left:42%; max-width:32vw; }
+}
+@media (max-width:560px) and (min-aspect-ratio:1/1) {
+  body.t #arms { left:var(--edge); transform:none; justify-items:start; }
+}
+@media (max-height:370px) and (min-aspect-ratio:1/1) {
+  #bz { --x:226px; --y:166px; }
+  body.t #arms { left:37%; }
+}
+@media (max-height:690px) and (max-aspect-ratio:1/1) {
+  body.t #sub { left:var(--edge); transform:none; text-align:left; bottom:90px; width:calc(100vw - 216px); }
+  body.t #piece { max-width:40px; }
+}

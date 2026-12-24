@@ -22,7 +22,7 @@ import { WATER, CURB } from './space';
 import { Mission } from './mission';
 import { START, reseed } from './plan';
 import type { Sky } from './weather';
-import { Net, type Line, type End, STATES, pack, packMe, unpack, unpackMe, type Ghost, type Msg } from './net';
+import { Net, publicRooms, type Line, type End, STATES, pack, packMe, unpack, unpackMe, type Ghost, type Msg } from './net';
 import { Mate } from './mates';
 import { Bot, FALLEN } from './bots';
 import { Hud } from './hud';
@@ -84,7 +84,7 @@ const camera = new THREE.PerspectiveCamera(72, 1, 0.05, 420); camera.rotation.or
 // ---------- playing together ----------
 /** A room is joined before the city is built, because everyone in it needs the same places. */
 const net = new Net(), asked = params.get('room'); if (ticket) { try { const room = await net.join('naka', '', '', keep.getItem('kd.hero') ?? '', ticket); reseed(room.seed); reseedLoot(room.seed); early(net); } catch (e) { stop(why(e)); await new Promise(() => {}); } }
-else if (asked) { try { const known = asked === 'new' || asked === 'quick'; const room = await net.join(known ? asked : 'code', known ? '' : asked.toUpperCase(), keep.getItem('kd.name') ?? '', keep.getItem('kd.hero') ?? 'rescue'); reseed(room.seed); reseedLoot(room.seed); const q = new URLSearchParams(location.search); q.set('room', room.code); history.replaceState(null, '', '?' + q); mode = 'mission'; } catch (e) { net.lost = why(e); } }
+else if (asked) { try { const known = asked === 'new' || asked === 'public' || asked === 'quick'; const room = await net.join(known ? asked : 'code', known ? '' : asked.toUpperCase(), keep.getItem('kd.name') ?? '', keep.getItem('kd.hero') ?? 'rescue'); reseed(room.seed); reseedLoot(room.seed); const q = new URLSearchParams(location.search); q.set('room', room.code); history.replaceState(null, '', '?' + q); mode = 'mission'; } catch (e) { net.lost = why(e); } }
 const model = new HordeModel();
 const city = new City(), [guns] = await Promise.all([loadGuns(), model.load('cast', high), city.load()]);
 await Promise.all((['office', 'aunt', 'runner'] as Skin[]).map((k) => model.loadKind(k)));
@@ -800,7 +800,7 @@ let lives: number = RULES.lives, out = false, watch = 0; const drawLives = () =>
 const grave = { p: new THREE.Vector3(), yaw: 0, t: -1 };
 function fall() {
   grave.p.copy(P.pos); grave.t = 0; { let best = -1; for (const o of [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.4, -2.4, Math.PI]) { const y = P.yaw + o; ray.origin.set(P.pos.x, P.pos.y + 0.45, P.pos.z); ray.direction.set(Math.sin(y), 0, Math.cos(y)); const free = Math.min(1.9, world.trace(ray, 2.2)) - Math.abs(o) * 0.05; if (free > best + 0.02) { best = free; grave.yaw = y; } } } // back to where there is room to fall
-  P.hp = 0; combo = 0; trigger = false; reloading = 0; healT = 0; view.stop(); lives = Math.max(0, lives - 1); drawLives(); if (!lives) { goOut(); return; }
+  P.hp = 0; combo = 0; trigger = tapPending = false; reloading = 0; healT = 0; view.stop(); lives = Math.max(0, lives - 1); drawLives(); if (!lives) { goOut(); return; }
   P.dead = 5; say(lives > 1 ? L(`You are down. ${lives} lives left. Back in 5 seconds`, `คุณล้มแล้ว เหลืออีก ${lives} ชีวิต กลับมาใน 5 วินาที`) : L('You are down. This is your last life. Back in 5 seconds', 'คุณล้มแล้ว เหลือชีวิตสุดท้าย กลับมาใน 5 วินาที'), 4.5);
 }
 /** No more getting up: watch the friends who still stand. */
@@ -1018,10 +1018,10 @@ let drawn = 0; // a hidden or covered window stops drawing, but the leader's nig
 if (asked || naka) { const w = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),40)'], { type: 'text/javascript' }))); let was = 0; w.onmessage = () => { const now = performance.now(); if (now - drawn > 180 && started && !won) for (let left = Math.min(0.3, (now - (was || now - 40)) / 1000); left > 0.001; left -= 0.05) tick(Math.min(0.05, left)); was = now; }; }
 
 // ---------- input ----------
-const keys = new Set<string>(); const stick = { x: 0, y: 0 }; let trigger = false, ads = false, running = false, useKey = false;
+const keys = new Set<string>(); const stick = { x: 0, y: 0 }; let trigger = false, tapPending = false, ads = false, running = false, useKey = false;
 addEventListener('keydown', (e) => { if (!running || frozen || e.repeat) return; keys.add(e.code); if (e.code === 'KeyN') coach.skip(); if (e.code === 'KeyV') P.third = !P.third; if (e.code === 'KeyR') reload(); if (e.code === 'KeyC') duck(); if (charms.offer.length && /^Digit[123]$/.test(e.code)) { take(+e.code[5] - 1); return; } if (/^Digit[0-9]$/.test(e.code)) { const i = (+e.code[5] + 9) % 10; const g = guns.filter((q) => q.owned)[i]; if (g) { arm(false); swap(guns.indexOf(g)); } } if (e.code === 'KeyQ') arm(!wield); if (e.code === 'KeyZ') skill(); if (e.code === 'KeyF') strike(); if (e.code === 'KeyG') toss(); if (e.code === 'KeyT') { arsenal.throwing = arsenal.throwing === 'frag' ? 'molotov' : 'frag'; say(LABEL[arsenal.throwing], 1); } if (e.code === 'KeyH') patch(); if (e.code === 'KeyX' && arsenal.next()) { say(MELEE[arsenal.melee].label, 1); sound.foley('cloth', 0.6); } if (e.code === 'KeyE') useKey = true; if (e.code === 'Tab') e.preventDefault(); if (e.code === 'Space') { jump(); e.preventDefault(); } });
 addEventListener('keyup', (e) => { keys.delete(e.code); if (e.code === 'KeyE') useKey = false; });
-addEventListener('blur', () => { keys.clear(); trigger = ads = useKey = false; });
+addEventListener('blur', () => { keys.clear(); trigger = tapPending = ads = useKey = false; });
 function look(dx: number, dy: number, k: number) { k *= 1 - P.aim * (gun.scope ? 0.78 : 0.4); P.yaw -= dx * k; P.lookX -= dx * k; P.lookY -= dy * k; if (dy > 0) climb = Math.max(0, climb - dy * k); P.pitch = Math.min(1.35, Math.max(-1.35, P.pitch - dy * k)); }
 function jump() { if (out) { watch++; sayT = 0; return; } if (P.crouch) { P.crouch = false; return; } if (P.pos.y <= world.ground(P.pos.x, P.pos.z, P.pos.y) + 0.05 && !P.dead) { P.vy = 4.3; P.slide = 0; sound.jump(); } }
 /** Crouch; from a sprint it becomes a slide. */
@@ -1038,7 +1038,11 @@ if (!touch) {
   pad.addEventListener('pointermove', (e) => { if (e.pointerId !== id) return; const dx = e.clientX - ox, dy = e.clientY - oy, l = Math.max(1, Math.hypot(dx, dy) / 50); stick.x = dx / 50 / l; stick.y = dy / 50 / l; nub.style.transform = `translate(${stick.x * 45}px,${stick.y * 45}px)`; });
   const up = (e: PointerEvent) => { if (e.pointerId !== id) return; id = -1; stick.x = stick.y = 0; ring.style.display = 'none'; nub.style.transform = ''; }; pad.addEventListener('pointerup', up); pad.addEventListener('pointercancel', up);
   const drag = (el: HTMLElement) => { el.addEventListener('pointerdown', (e) => { looks.set(e.pointerId, [e.clientX, e.clientY]); el.setPointerCapture(e.pointerId); }); el.addEventListener('pointermove', (e) => { const l = looks.get(e.pointerId); if (l) { look(e.clientX - l[0], e.clientY - l[1], 0.0062); l[0] = e.clientX; l[1] = e.clientY; } }); for (const k of ['pointerup', 'pointercancel'] as const) el.addEventListener(k, (e) => looks.delete(e.pointerId)); };
-  drag(renderer.domElement); drag($('#bf')); $('#bf').addEventListener('pointerdown', () => (trigger = true)); for (const k of ['pointerup', 'pointercancel']) $('#bf').addEventListener(k, () => (trigger = false));
+  const fireButton = $('#bf');
+  drag(renderer.domElement); drag(fireButton);
+  fireButton.onpointerdown = () => { if (running && !frozen && !P.dead) trigger = tapPending = true; };
+  fireButton.onpointerup = () => { trigger = false; };
+  fireButton.onpointercancel = () => { trigger = tapPending = false; };
   $('#bj').onpointerdown = jump; $('#bp').onclick = () => { if (running) pause(); }; document.addEventListener('visibilitychange', () => { if (document.hidden && running) pause(); }); $('#br').onpointerdown = reload; $('#bw').onpointerdown = () => cycle(1); $('#bm').onpointerdown = strike; $('#bg').onpointerdown = toss; $('#bh').onpointerdown = patch; $('#bz').onpointerdown = skill; $('#bv').onpointerdown = () => (P.third = !P.third); $('#bc').onpointerdown = duck; $('#ba').onpointerdown = () => (ads = !ads); $('#be').onpointerdown = () => (useKey = true); $('#be').onpointerup = $('#be').onpointercancel = () => (useKey = false);
 }
 
@@ -1125,7 +1129,31 @@ function encore() {
 /** The first words of a match, once the player is really there to read them. */
 let told = false; function tellTask() { if (told || frozen || !started) return; told = true; const m = MODES[mission.mode]; herald(PIC[mission.mode], m.name, both(`${m.about.en}. You have ${RULES.lives} lives`, `${m.about.th} มี ${RULES.lives} ชีวิต`), 6.5); drawLives(); coach.begin(); }
 // ---------- the room, before the match ----------
-const nameEl = $<HTMLInputElement>('#name'), codeEl = $<HTMLInputElement>('#code'); nameEl.value = keep.getItem('kd.name') ?? ''; const goRoom = (r: string) => { keep.setItem('kd.name', nameEl.value.trim()); location.search = '?room=' + r; };
+const nameEl = $<HTMLInputElement>('#name'), codeEl = $<HTMLInputElement>('#code'); nameEl.value = keep.getItem('kd.name') ?? ''; const goRoom = (r: string) => { keep.setItem('kd.name', nameEl.value.trim()); const q = new URLSearchParams(location.search); q.delete('auto'); q.set('room', r); location.search = q.toString(); };
+const multiplayer = $<HTMLDialogElement>('#p-party'), refresh = $<HTMLButtonElement>('#refresh');
+async function browseRooms() {
+  if (refresh.disabled) return;
+  refresh.disabled = true;
+  const list = $('#rooms');
+  list.textContent = L('Finding lobbies…', 'กำลังค้นหาห้อง…');
+  try {
+    const rooms = await publicRooms();
+    list.textContent = rooms.length ? '' : L('No public lobbies yet', 'ยังไม่มีห้องสาธารณะ');
+    for (const room of rooms) {
+      const row = document.createElement('button'), host = document.createElement('b'), join = document.createElement('span');
+      host.textContent = room.host;
+      join.textContent = room.players + '/' + room.capacity + L('  ·  Join →', '  ·  เข้าห้อง →');
+      row.onclick = () => goRoom(room.code);
+      row.append(host, join);
+      list.append(row);
+    }
+  } catch { list.textContent = L('Could not load lobbies. Try refreshing.', 'โหลดรายชื่อห้องไม่ได้ ลองรีเฟรชอีกครั้ง'); }
+  finally { refresh.disabled = false; }
+}
+$('#multi').onclick = () => { openPanel(null); multiplayer.showModal(); void browseRooms(); };
+$('#close-party').onclick = () => multiplayer.close();
+refresh.onclick = browseRooms;
+$('#mk-public').onclick = () => goRoom('public');
 $('#mk').onclick = () => goRoom('new'); $('#qk').onclick = () => goRoom('quick'); $('#jn').onclick = () => { const c = codeEl.value.trim().toUpperCase(); if (/^[A-Z]{4}$/.test(c)) goRoom(c); else { put($('#party-note'), () => L('A room code has 4 letters', 'รหัสห้องมีตัวอักษร 4 ตัว')); codeEl.focus(); } }; codeEl.onkeydown = (e) => { if (e.key === 'Enter') $('#jn').click(); }; nameEl.onchange = () => { keep.setItem('kd.name', nameEl.value.trim()); tellMe(); };
 /** The ways to play, as words on the front page. In a room they are votes, with how many want each. */
 let vote: ModeId | '' = '';
@@ -1133,6 +1161,14 @@ function drawModes() { picker.draw({ room: net.room, me: net.me, mode: net.room 
 let ready = false; const tellMe = () => { if (net.room && !net.live) net.send({ t: 'me', hero: heroId, gun: gun.id, picked: voted, name: nameEl.value.trim(), ready, vote, loaded: !go.disabled }); };
 function drawParty() {
   drawModes(); const q = net.room, box = $('#party'); if (!q || started) { if (!started) box.hidden = true; return; } if (naka) { if (go.disabled) drawWait(q, net.me); else { box.hidden = true; put(go, () => ready ? L('You are ready', 'พร้อมแล้ว') : L('Ready', 'กดพร้อม')); } put($('#lead'), () => ''); go.classList.toggle('set', ready); return; } box.hidden = false; stage.title = false; $('#party-code').textContent = q.code; const l = $('#party-list'); l.textContent = ''; go.classList.toggle('set', ready && !net.leads);
+  put($('#access'), () => (q.open ? L('Public lobby', 'ห้องสาธารณะ') : L('Private lobby', 'ห้องส่วนตัว')) + ' · ' + q.seats.length + '/8');
+  for (const seat of q.seats) {
+    const row = document.createElement('li'), player = document.createElement('b'), state = document.createElement('span');
+    player.textContent = seat.name + (seat.id === net.me ? L(' (you)', ' (คุณ)') : '');
+    state.textContent = seat.away ? L('Offline', 'หลุด') : !seat.loaded ? L('Loading', 'กำลังโหลด') : seat.id === q.leader ? L('Host', 'เจ้าห้อง') : seat.ready ? L('Ready', 'พร้อม') : L('Choosing', 'กำลังเลือก');
+    row.append(player, state);
+    l.append(row);
+  }
   const n = q.seats.length; put($('#party-hard'), () => n < 2 ? L('Send friends the code or the link. Up to 8 can play', 'ส่งรหัสหรือลิงก์ให้เพื่อน เล่นได้สูงสุด 8 คน') : L(`${n} players: the dead come ${25 * (n - 1)}% faster, events ${28 * (n - 1)}% more often`, `${n} คน ซอมบี้แห่มาเร็วขึ้น ${25 * (n - 1)}% อีเวนต์ถี่ขึ้น ${28 * (n - 1)}%`)); put(go, () => net.live ? L('Rejoin', 'กลับเข้าเกม') : net.leads ? L('Start', 'เริ่มเกม') : ready ? L('You are ready', 'พร้อมแล้ว') : L('Ready', 'กดพร้อม')); put($('#lead'), () => '');
 }
 $('#copy').onclick = () => { void navigator.clipboard?.writeText(`${location.origin}${location.pathname}?room=${net.room?.code ?? ''}`).then(() => { const c = $('#copy'); put(c, () => L('Copied', 'คัดลอกแล้ว')); setTimeout(() => put(c, () => L('Copy link', 'คัดลอกลิงก์')), 1500); }); }; let sure = 0; $('#quit').onclick = $('#out').onclick = () => { if (net.live && !won && performance.now() - sure > 4000) { sure = performance.now(); put($('#lead'), () => L('Leave now and you finish last. Press again to confirm', 'ออกตอนนี้จะได้อันดับท้ายสุด กดออกอีกครั้งเพื่อยืนยัน')); return; } net.leave(); if (naka) { running = false; sound.mute(true); goBack(); } else location.href = location.pathname; };
@@ -1141,7 +1177,7 @@ go.onclick = () => {
   if (won) { if (naka) { goBack(); return; } if (net.room) { net.leave(); location.href = location.pathname; } else encore(); return; } sound.unlock(); sound.mute(false);
   if (frozen) { frozen = false; document.body.classList.remove('held'); menu.style.display = 'none'; tellTask(); if (!touch) renderer.domElement.requestPointerLock()?.catch?.(() => {}); return; }
   if (net.room && !started) { if (net.live) { begin(); return; } if (net.leads && !naka) net.send({ t: 'start' }); else { ready = !ready; if (ready) picker.go(3); tellMe(); drawParty(); } if (touch) void document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {}); return; } enter(); if (!touch) renderer.domElement.requestPointerLock()?.catch?.(() => {}); else void document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).then(() => (window.screen.orientation as unknown as { lock?: (o: string) => Promise<void> }).lock?.('landscape')).catch(() => {}); };
-function pause() { if (!net.live) talk.hush(); if (net.live && !won) { frozen = true; trigger = ads = false; keys.clear(); stick.x = stick.y = 0; document.body.classList.add('held'); menu.style.display = ''; put($('#lead'), () => L('The match goes on without you: ', 'เกมยังเดินอยู่ เพื่อนรออยู่ ') + t(MODES[mission.mode].name)); put(go, () => L('Back in', 'กลับเข้าเกม')); return; } running = false; trigger = false; keys.clear(); sound.mute(true); document.body.classList.add('held'); menu.style.display = ''; put($('#lead'), () => L(`Paused in ${MODES[mission.mode].name.en}. ${kills} killed so far`, `หยุดอยู่ที่โหมด${MODES[mission.mode].name.th} ฆ่าไป ${kills} ตัว`)); put(go, () => L('Resume', 'เล่นต่อ')); }
+function pause() { tapPending = false; if (!net.live) talk.hush(); if (net.live && !won) { frozen = true; trigger = ads = false; keys.clear(); stick.x = stick.y = 0; document.body.classList.add('held'); menu.style.display = ''; put($('#lead'), () => L('The match goes on without you: ', 'เกมยังเดินอยู่ เพื่อนรออยู่ ') + t(MODES[mission.mode].name)); put(go, () => L('Back in', 'กลับเข้าเกม')); return; } running = false; trigger = false; keys.clear(); sound.mute(true); document.body.classList.add('held'); menu.style.display = ''; put($('#lead'), () => L(`Paused in ${MODES[mission.mode].name.en}. ${kills} killed so far`, `หยุดอยู่ที่โหมด${MODES[mission.mode].name.th} ฆ่าไป ${kills} ตัว`)); put(go, () => L('Resume', 'เล่นต่อ')); }
 /** The server's table, best first. */
 function scores(l: Line[]) { const e = $('#party-list'); e.textContent = ''; $('#party').hidden = false; $('#party').classList.add('over'); for (const q of l) { const i = document.createElement('li'), k = document.createElement('i'), b = document.createElement('b'), s = document.createElement('span'); i.className = q.id === net.me ? 'me' : q.left ? 'away' : ''; k.textContent = String(q.rank); b.textContent = q.name; put(s, () => L(`${q.points.toLocaleString()} points  ${q.kills} killed${q.left ? '  left early' : ''}`, `${q.points.toLocaleString()} แต้ม  ฆ่า ${q.kills}${q.left ? '  ออกก่อนจบ' : ''}`)); i.append(k, b, s); e.append(i); } }
 const ENDS: Record<string, Both> = { escaped: both('You caught the train.', 'ขึ้นรถไฟทันแล้ว'), cleared: both('Every boss is down.', 'ล้มบอสครบแล้ว'), empty: both('The match is over.', 'จบแมตช์แล้ว'), wiped: both('Nobody is left standing.', 'ไม่เหลือใครรอดแล้ว') }, LATE: Record<ModeId, Both> = { escape: both('Time is up. The train has left.', 'หมดเวลา รถไฟออกไปแล้ว'), stand: both('You held out through all 6 waves.', 'ยืนหยัดได้ครบ 6 คลื่น'), zone: both('Time is up.', 'หมดเวลา'), hunt: both('Time is up, with bosses still standing.', 'หมดเวลา บอสยังเหลืออยู่'), loot: both('Time is up.', 'หมดเวลา') };
@@ -1162,7 +1198,7 @@ function clearRoad() {
 }
 /** The referee ends it, on the server or in this page, and its table is the one that counts. */
 function finish() {
-  const r = net.end; won = true; running = frozen = false; trigger = false; document.exitPointerLock?.(); document.body.classList.remove('watching'); document.body.classList.add('held', 'done'); menu.style.display = ''; openPanel(null); if (!r) return; const me = r.l.find((p) => p.id === meId()), g = isMode(r.mode) ? r.mode : mission.mode, how = r.why === 'time' ? LATE[g] : ENDS[r.why] ?? ENDS.empty;
+  const r = net.end; won = true; running = frozen = false; trigger = tapPending = false; document.exitPointerLock?.(); document.body.classList.remove('watching'); document.body.classList.add('held', 'done'); menu.style.display = ''; openPanel(null); if (!r) return; const me = r.l.find((p) => p.id === meId()), g = isMode(r.mode) ? r.mode : mission.mode, how = r.why === 'time' ? LATE[g] : ENDS[r.why] ?? ENDS.empty;
   if (!ending) { // from here on it is a picture, not a game
     const all = r.l.map((p): Stood => ({ id: p.id, name: net.live ? p.name : HEROES[heroId].name, points: p.points, kills: p.kills, rank: p.rank, left: !!p.left, me: p.id === meId() })), k0 = 'kd.best.' + g, was = +(keep.getItem(k0) ?? 0), pts = me?.points ?? 0; if (!net.live) squad.forEach((b, i) => all.push({ id: b.id, name: HEROES[b.who].name, points: -1, kills: b.kills, rank: i + 2, left: false, me: false }));
     const lost = r.why === 'wiped' || (r.why === 'time' && (g === 'escape' || g === 'hunt')); if (r.why !== 'wiped' || net.live) cast3 = null; const N = rank.now; if (!lost) { N.won++; N[g]++; if (lives >= RULES.lives) N.clean++; } N.charms = charms.taken; N.best = bestCombo; N.points = pts; drawGain(rank.close(pts)); ending = new Finale({ word: r.why === 'time' ? WORDS[g] : r.why === 'wiped' && !net.live ? both('You died', 'คุณไม่รอด') : WORDS[r.why] ?? WORDS.empty, how: r.why === 'wiped' ? (net.live ? both('Bangkok kept every one of you', 'กรุงเทพฯ ไม่ยอมปล่อยใครไป') : both('Bangkok kept you too', 'กรุงเทพฯ ไม่ยอมปล่อยคุณไป')) : how, won: !lost, who: all, secs: r.secs || soloT, best: net.live ? undefined : { was, fresh: pts > was }, team: net.live && all.length > 1 });
@@ -1173,7 +1209,11 @@ function finish() {
 }
 
 // ---------- loop ----------
-if (touch) $('#task').onclick = () => (screen.peek = 5);
+if (touch) {
+  const task = $('#task');
+  task.setAttribute('role', 'button');
+  task.onclick = () => { screen.peek = screen.peek > 0 ? 0 : 5; };
+}
 const el = { hurt: $('#hurt'), prompt: $('#prompt'), hit: $('#hitm') }, screen = new Hud(world, mission, guns, pictures);
 const cross = $('#cross'); const ticks = [[-1, 0], [1, 0], [0, -1], [0, 1]].map(([x, y]) => { const i = document.createElement('i'); i.style.width = x ? '8px' : '1.5px'; i.style.height = y ? '8px' : '1.5px'; cross.append(i); return { i, x, y }; });
 let time = 0, last = 0, perfT = 0; const frames: number[] = []; let cpu = 0, info = { calls: 0, tris: 0 };
@@ -1202,7 +1242,12 @@ function stepPlayer(dt: number) {
   cool -= dt; if (reloading > 0) reloading -= dt * nimble(); bloomSpread = Math.max(0, bloomSpread - dt * (trigger && gun.auto ? 0.008 : 0.075)); if (!P.dead && running && !wield) { /* nobody holds a gun still: breath, tired arms, and a harder time standing than kneeling */ const q = (P.aim > 0.3 ? 0.00105 : 0.0005) * (gun.scope && P.aim > 0.6 ? 0.8 : 1) * (P.crouch ? 0.5 : 1) * (1 + (1 - Math.min(1, P.stamina / 70)) * 2.2) * (1 + heat * 1.4), nx = (Math.sin(time * 1.13) + 0.55 * Math.sin(time * 2.71 + 1.3) + 0.3 * Math.sin(time * 5.3)) * q, ny = (Math.sin(time * 1.57 + 0.7) + 0.5 * Math.sin(time * 3.37)) * q; P.yaw += nx - swayX; P.pitch += ny - swayY; swayX = nx; swayY = ny; }
   const kp = Math.min(kickPitch, kickPitch * dt * 32 + 0.0001); P.pitch = Math.min(1.35, P.pitch + kp); kickPitch -= kp; { const ky = kickYaw * Math.min(1, dt * 24); P.yaw += ky; kickYaw -= ky; if ((burstT -= dt) < 0 && burstN) { burstN = 0; burstS = Math.random() * 6; } } if (burstT < 0 || (!gun.auto && cool < 0.05)) { /* only when the firing stops does the barrel come back down, and not all the way */ const f = 1 - Math.exp(-dt * (gun.scope ? 3.6 : 5)), d = climb * f, e = climbYaw * f; P.pitch -= d; climb -= d; P.yaw -= e; climbYaw -= e; } { const to = ads && !P.dead && !wield && !swing.busy && healT <= 0 ? 1 : 0, v = view.aimSpeed(gun) * 0.42; P.aim = to ? Math.min(1, P.aim + dt * v) : Math.max(0, P.aim - dt * v * 1.15); }
   { const m = !wield && !P.dead && running, spin = m && gun.id === 'minigun' && trigger && gun.ammo > 0; spool += ((spin ? 1 : 0) - spool) * Math.min(1, dt * (spin ? 4.5 : 1.8)); const g = guns[8]; if (spool > 0.01) g.pump_!.rotation.z += dt * 38 * spool; if (m && gun.id === 'saw' && gun.ammo > 0) { sound.motor('saw', trigger ? 1 : 0.06); view.rumble(trigger ? 0.75 : 0.16); if (trigger && Math.random() < dt * 14) fx.particle(gun.grip.getWorldPosition(v1), 0, 0.5, 0, 0.2, 0.2, 0.22, 0.16, 0.08, 0.9, -0.2, 1, 4, 1.5); } else sound.motor(m && gun.id === 'minigun' && spool > 0.03 ? 'spin' : null, spool); }
-  if (trigger) { if (wield) strike(); else { fire(); if (!gun.auto && !touch) trigger = false; } }
+  if (trigger || tapPending) {
+    if (wield) strike();
+    else if (trigger || gun.id !== 'minigun') fire();
+    tapPending = false;
+    if (!gun.auto && !touch && !wield) trigger = false;
+  }
   if (touch && running && !frozen && !trigger && !wield && cool <= 0 && reloading <= 0) { camera.getWorldDirection(aimDir); const h = cast(camera.position.clone(), aimDir.clone()); if (h.z && h.dist < Math.min(24, gun.range)) fire(); }
 }
 
@@ -1421,9 +1466,10 @@ if (high) {
   void loaded.then(() => setTimeout(() => { fitting(); releaseTextures(); }, 400));
 }
 guess(); if (bare.on && !net.room) put($('#lead'), () => L('This browser is not using your graphics card. Turn on hardware acceleration in its settings', 'เบราว์เซอร์นี้ไม่ได้ใช้การ์ดจอ เกมจะช้ามาก ให้เปิด “การเร่งด้วยฮาร์ดแวร์” ในการตั้งค่าเบราว์เซอร์'));
-go.disabled = false; put(go, () => net.room?.started ? L('Rejoin', 'กลับเข้าเกม') : L('Play', 'เริ่มเล่น')); onLang(() => { if (!started) { drawParty(); drawModes(); } screen.again(); race(); }); pick(heroId); drawModes(); seats(); tellMe();
+$('#multi').hidden = naka || !!net.room;
+go.disabled = false; put(go, () => net.room?.started ? L('Rejoin', 'กลับเข้าเกม') : L('Single Player', 'เล่นคนเดียว')); onLang(() => { if (!started) { drawParty(); drawModes(); } screen.again(); race(); }); pick(heroId); drawModes(); seats(); tellMe();
 if (naka) { addEventListener('resize', () => !started && drawParty()); net.changed = () => { if (net.lost && !won) { if (started) { running = false; sound.mute(true); } stop(net.lost); return; } seats(); }; if (net.end) { started = true; stage.show(false, heroId); document.body.classList.remove('pick'); finish(); } else if (net.live) begin(); }
-else void fetch('healthz').then((r) => r.json()).then((h) => { if (h.platform === 'naka') $('nav [data-p=p-party]').hidden = true; }).catch(() => {}); // on a platform server rooms come from the platform only
+else void fetch('healthz').then((r) => r.json()).then((h) => { if (h.platform === 'naka') $('#multi').hidden = true; }).catch(() => {}); // on a platform server rooms come from the platform only
 // Test hooks: drive the simulation without a visible window.
 if (!naka || /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) Object.assign(window, { kd: { heal, black, get healed() { return healed; }, get finished3() { return !!composer; }, beat, letGo: () => letGo(renderer), omen, curse, get omenAt() { return omen.at; }, get paced() { return { ...paced, relief, reach: world.reach, ratio: renderer.getPixelRatio(), took, level }; }, pace60, fitting, frames, mineHit, charms, rank, take, encore, stepCharms, bosses, jump, wreck, wrecked, city, squad, lone, startLone, finish, get ending() { return ending; }, setBots(n: number) { botsWanted = n; }, skill, breach, shards, sound_: () => sound, gibs, lose, rend, explodeAt: (p: THREE.Vector3) => { fx.fire(p); blast(p, 5, 260, 2); }, arms, hurt, get lives() { return lives; }, get out() { return out; }, PLACES, coach, picker, loose, talk, speak, P, zs, world, model, renderer, scene, camera, torch, composer, bloom, stats, tick, render, spawn, fire, swap: (i: number) => { guns[(i + guns.length) % guns.length].owned = true; if (wield) arm(false); swap(i); }, strike, toss, patch, arm, wielding: () => wield, grab, arsenal, swing, thrown, pyres, burning, ignite, guns, shells, fx, sound, view, bodies, lens, duck, reload, shockWater, explode, cast, damage, get reloading() { return reloading; }, aim(v: boolean) { ads = v; }, trigger(v: boolean) { trigger = v; }, keys, mission, setUp, find, get solo() { return solo; }, /** tests run longer than a match */ rewind() { soloT = 0; }, get stage() { return mission.stage; }, stir, ghost, event, lit: () => flashTex.visible, ally, drop: drop_, moved, net, mates, foes, crowd, act, begin, get frozen() { return frozen; }, get won() { return won; }, get frenzy() { return frenzy; }, get trance() { return trance; }, set evT(v: number) { evT = v; }, reborn, handsOf, pick, get dark() { return dark; }, set darkT(v: number) { darkT = v; }, set stage(v) { mission.stage = v; mission.sync(); }, get money() { return money; }, get kills() { return kills; }, get pops() { return pops; }, get hold() { return mission.hold; }, set hold(v) { mission.hold = v; }, interact, stageSet: stage, get hero() { return hero; }, get boss() { return boss; }, set boss(z: Z | null) { boss = z; }, clouds, play: enter, pause, god(v = true) { god = v; }, setCap(n: number, m = mode) { cap = n; mode = m; } } });
 if (params.has('auto') && !net.room) enter();
