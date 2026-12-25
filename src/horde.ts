@@ -141,6 +141,7 @@ export class HordeModel {
     const tex = this.boneTex, room = ROOM[kind], set: Set_ = { lods: [], frame: [], look: [], dye: [], counts: [0, 0, 0], core: null }, remap = skins[0].skeleton.bones.map((b) => this.names.indexOf(b.name)); let cuts = this.cuts;
     const src = skins[0].material as THREE.MeshStandardMaterial;
     (src.emissiveMap?.image as ImageBitmap | undefined)?.close?.(); src.emissiveMap = null; /* what glows is worked out in the shader; the map was a hundred megabytes of black */
+    let faceY = 0; { /* the mouth lies about seven centimetres under the eyes */ const g = skins[0].geometry, z = g.attributes._zone, p = g.attributes.position; let n = 0, y = 0; if (z && CROWD.includes(kind)) for (let v = 0; v < z.count; v++) if (Math.abs(z.getX(v) - 4) < 0.3) { y += p.getY(v); n++; } if (n) faceY = y / n - 0.067; }
     skins.forEach((skin, level) => {
       const geo = skin.geometry.clone();
       const si = geo.attributes.skinIndex, sw = geo.attributes.skinWeight;
@@ -163,11 +164,11 @@ export class HordeModel {
       const mat = src.clone(); if (kind !== 'drowned') { mat.transparent = false; mat.alphaTest = 0.42; mat.depthWrite = true; mat.side = THREE.FrontSide; }
       if (level === 2) mat.normalMap = null;
       const patch = (s: THREE.WebGLProgramParametersWithUniforms) => {
-        s.uniforms.boneMap = { value: tex };
+        s.uniforms.faceY = { value: faceY }; s.uniforms.boneMap = { value: tex };
         s.uniforms.cuts = { value: cuts }; s.uniforms.cutBone = { value: [...this.limbBone, 0] };
         s.vertexShader = s.vertexShader
           .replace('#include <common>', `#include <common>
-            uniform highp sampler2D boneMap; uniform vec3 cuts[6]; uniform float cutBone[6];
+            uniform float faceY; uniform highp sampler2D boneMap; uniform vec3 cuts[6]; uniform float cutBone[6];
             attribute vec4 skinIndex; attribute vec4 skinWeight; attribute float limb;
             attribute vec3 iFrame; attribute vec4 iLook; attribute vec4 iDye; attribute float zone; varying vec4 vLook, vDye; varying float vCore, vZone; varying vec3 vRest;
             mat4 boneAt(float j, float row) { ivec2 p = ivec2(int(j) * 4, int(row));
@@ -179,7 +180,10 @@ export class HordeModel {
             #ifdef USE_TANGENT
               objectTangent = mat3(pose) * objectTangent;
             #endif`)
-          .replace('#include <begin_vertex>', `vec3 transformed = position; vRest = position; vLook = iLook; vDye = iDye; vZone = zone; vCore = limb == 1.0 || limb == 6.0 ? 1.0 : 0.0;
+          .replace('#include <begin_vertex>', `vec3 transformed = position; if (int(limb) == 5 && faceY > 0.) { /* no two heads alike: long or broad, the jaw hanging or knocked aside */
+              vec3 q = fract(sin(vec3(iDye.x * 91.7 + iDye.w * 37.3, iDye.y * 53.1 + iDye.w * 71.9, iDye.z * 77.7 + iDye.x * 29.3)) * 437.58); float hd = smoothstep(faceY - .1, faceY - .04, position.y), jw = smoothstep(faceY - .002, faceY - .03, position.y) * smoothstep(faceY - .12, faceY - .075, position.y) * smoothstep(.0, .05, position.z);
+              transformed.x *= 1. + (q.x - .5) * .15 * hd; transformed.y += (position.y - faceY) * (q.y - .5) * .13 * hd - jw * q.z * .016; transformed.x += jw * (q.y - .5) * .018; }
+            vRest = position; vLook = iLook; vDye = iDye; vZone = zone; vCore = limb == 1.0 || limb == 6.0 ? 1.0 : 0.0;
             int mk = int(iLook.x + .5), l = int(limb);
             if (mk >= 256) { int k = 0; for (int i = 0; i < 6; i++) if (((mk >> i) & 1) == 1) { k = i; break; } if (l != k + 1) { transformed = cuts[k]; pose = boneAt(cutBone[k], iFrame.x); } }
             else if (mk >= 64) pose = mat4(0.);
@@ -188,15 +192,15 @@ export class HordeModel {
         s.fragmentShader = s.fragmentShader
           .replace('#include <common>', '#include <common>\nvarying vec4 vLook, vDye; varying float vCore; varying vec3 vRest; float gGore, gFold, gMud, gGrow, gCrack;\n' + FLESH_COMMON)
           .replace('#include <color_fragment>', `#include <color_fragment>
-            { float lum = dot(diffuseColor.rgb, vec3(.3,.6,.1)), cl = isZone(2.), sk = isZone(1.); float redness = diffuseColor.r - max(diffuseColor.g, diffuseColor.b); float keep = smoothstep(.02, .06, lum) * (1. - smoothstep(.04, .12, redness) * step(lum, .09)); diffuseColor.rgb = mix(diffuseColor.rgb, vDye.rgb * (.12 + lum * 2.3), cl * keep * step(0., vDye.w)); float tone = abs(vDye.w); diffuseColor.rgb *= mix(vec3(1.), mix(vec3(.5,.44,.42), vec3(1.22,1.1,1.02), tone), sk); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * mix(vec3(.6), vec3(2.6,1.7,1.), step(.8, tone)), isZone(3.) * .8); }
+            { float lum = dot(diffuseColor.rgb, vec3(.3,.6,.1)), cl = isZone(2.), sk = isZone(1.); float redness = diffuseColor.r - max(diffuseColor.g, diffuseColor.b); float keep = smoothstep(.02, .06, lum) * (1. - smoothstep(.04, .12, redness) * step(lum, .09)); /* dyed, not painted over: flowers, checks and stripes stay what they are */ float dl = max(.03, dot(vDye.rgb, vec3(.3,.6,.1))); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * mix(vec3(1.), vDye.rgb / dl, .62) * clamp(.55 + dl * 1.9, .55, 1.5), cl * keep * step(0., vDye.w)); float tone = abs(vDye.w); diffuseColor.rgb *= mix(vec3(1.), mix(vec3(.5,.44,.42), vec3(1.22,1.1,1.02), tone), sk); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * mix(vec3(.6), vec3(2.6,1.7,1.), step(.8, tone)), isZone(3.) * .8); }
             diffuseColor.rgb *= vLook.y;
             { // the dead go grey and blotched; blood soaks in patches, runs down and dries dark
               float dead = step(vLook.z, -.5), sk = isZone(1.), s0 = vDye.x * 37. + vDye.w * 91.; vec2 a = vec2(vRest.x + vRest.z * .7, vRest.y); float lum = dot(diffuseColor.rgb, vec3(.3, .6, .1));
               float blotch = fnoise(a * 9. + s0) * .6 + fnoise(a * 23. + s0) * .4; diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(lum) * vec3(.86, .95, .84), vec3(lum * .55, lum * .38, lum * .5), smoothstep(.5, .75, blotch)), dead * sk * .85); diffuseColor.rgb *= 1. - dead * .3 * (1. - sk) * smoothstep(.35, .7, blotch);
               { // the ones still walking: drained skin, dark veins, bruised round the eyes, drenched
-                float up = 1. - dead, vn = abs(fnoise(a * vec2(19., 15.) + fnoise(a * 7. + s0) * 2.6 + s0) - .5); float vein = smoothstep(.055, .0, vn) * smoothstep(.42, .7, fnoise(a * 4.5 - s0)); vec3 pale = mix(vec3(lum), diffuseColor.rgb, .42) * vec3(.93, 1., 1.02);
-                diffuseColor.rgb = mix(diffuseColor.rgb, mix(pale, pale * vec3(.42, .36, .46), max(vein * .8, smoothstep(.56, .82, blotch) * .6)), up * sk); diffuseColor.rgb *= 1. - .3 * up * (1. - sk) * (1. - isZone(4.));
-                diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.62, .64, .6), up * isZone(4.));
+                float up = 1. - dead, raw = smoothstep(.05, .13, diffuseColor.r - diffuseColor.g * 1.5) /* open meat keeps its colour */, vn = abs(fnoise(a * vec2(19., 15.) + fnoise(a * 7. + s0) * 2.6 + s0) - .5); float vein = smoothstep(.055, .0, vn) * smoothstep(.42, .7, fnoise(a * 4.5 - s0)); vec3 pale = mix(vec3(lum), diffuseColor.rgb, .42) * vec3(.93, 1., 1.02);
+                diffuseColor.rgb = mix(diffuseColor.rgb, mix(pale, pale * vec3(.42, .36, .46), max(vein * .8, smoothstep(.56, .82, blotch) * .6)), up * sk * (1. - raw)); diffuseColor.rgb *= 1. - .3 * up * (1. - sk) * (1. - isZone(4.));
+                { float ev = fract(s0 * 3.17); vec3 ec = ev < .5 ? vec3(.62, .64, .6) : ev < .78 ? vec3(.6, .5, .28) : vec3(.5, .2, .16); diffuseColor.rgb = mix(diffuseColor.rgb, ec, up * isZone(4.) * .9); } /* clouded, jaundiced or full of blood */
                 // skin that has been under water: sallow, not white, darker where the blood has settled, dirt in every crease
                 float sal = fnoise(a * 2.3 + s0 * 1.7), pit = fnoise(a * 61. + s0) * .6 + fnoise(a * 137.) * .4; diffuseColor.rgb *= mix(vec3(1.), mix(vec3(.84, .78, .62), vec3(1.02, .84, .72), sal) * (.76 + .48 * pit), up * sk); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.5, .32, .36), up * sk * smoothstep(.55, .8, fnoise(a * 3.7 + 11. + s0)) * .8); }
               { // cloth worn for weeks: folds, threads, sweat and stains, and mud as high as the water came
