@@ -41,6 +41,6 @@ THREE.Frustum.prototype.intersectsObject = function (o: THREE.Object3D) {
   const m = o as THREE.Mesh & { boundingSphere?: THREE.Sphere | null; computeBoundingSphere?: () => void };
   if (m.boundingSphere !== undefined) { if (m.boundingSphere === null) m.computeBoundingSphere!(); ball.copy(m.boundingSphere!).applyMatrix4(o.matrixWorld); }
   else { const g = m.geometry; if (g.boundingSphere === null) g.computeBoundingSphere(); ball.copy(g.boundingSphere!).applyMatrix4(o.matrixWorld); }
-  const s = cull.small; if (s > 0 && ball.radius * ball.radius < s * s * ball.center.distanceToSquared(cull.eye)) return false;
+  const s = cull.small; /* the sheet a picture is finished on hangs in no scene and lies at the middle of the town: it must never be left out, or the screen goes black far from there */ if (s > 0 && o.parent && ball.radius * ball.radius < s * s * ball.center.distanceToSquared(cull.eye)) return false;
   return this.intersectsSphere(ball);
 };
