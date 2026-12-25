@@ -3,15 +3,18 @@
 import * as THREE from 'three';
 import { loadGlb } from './load';
 import { coarse, ready, shade } from './flock';
+import { sack } from './sack';
 import { Things, type Look, type Thing, rocking, tilted, type Rock } from './things';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-export const LAYERS = ['plaster', 'roof', 'steel', 'wood', 'concrete', 'tile', 'door', 'gable'] as const;
+export const LAYERS = ['plaster', 'roof', 'steel', 'wood', 'concrete', 'tile', 'door', 'gable', 'paint', 'cloth', 'canvas', 'plastic', 'card', 'bark', 'soil', 'rubber', 'metal'] as const;
+/** From here on the pictures are pale and only carry wear: they are laid over a thing's own colour. Dirt is dull, and the relief is finer. */
+const WORN = 7.5;
 // name: [texture layer (-1 none), metres per repeat, metalness, roughness, base colour, own light]
 export const FINISH: Record<string, [string, number, number, number, number, number]> = {
   brick: ['plaster', 1.3, 0, 0.8, 0xffffff, 0], plaster: ['plaster', 2.6, 0, 0.62, 0xffffff, 0], concrete: ['concrete', 1.7, 0, 0.5, 0xc8c8c4, 0], steel: ['steel', 0.9, 0.35, 0.5, 0xd8dcda, 0], wood: ['wood', 1.1, 0, 0.5, 0xffffff, 0], tile: ['tile', 1, 0, 0.22, 0xf0f0ea, 0],
-  roof: ['roof', 1, 0, 0.3, 0xffffff, 0], door: ['door', 1, 0.15, 0.42, 0xffffff, 0], gable: ['gable', 1, 0.45, 0.4, 0xffffff, 0.12], glass: ['', 1, 0.35, 0.08, 0x0c1114, 0], paint: ['', 1, 0.35, 0.24, 0xffffff, 0], chrome: ['', 1, 0.95, 0.2, 0xc2c6c8, 0],
-  gold: ['', 1, 0.85, 0.3, 0xd29a30, 0.1], slab: ['tile', 3.1, 0, 0.34, 0x5d6062, 0], rubber: ['', 1, 0, 0.85, 0x0b0b0c, 0], cloth: ['', 1, 0, 0.85, 0xffffff, 0], leaf: ['', 1, 0, 0.6, 0x2b5a1e, 0], lamp: ['', 1, 0, 0.5, 0xfff0d2, 2.6], awning: ['', 1, 0, 0.7, 0x5f9478, 0],
+  roof: ['roof', 1, 0, 0.3, 0xffffff, 0], door: ['door', 1, 0.15, 0.42, 0xffffff, 0], gable: ['gable', 1, 0.45, 0.4, 0xffffff, 0.12], glass: ['', 1, 0.35, 0.08, 0x0c1114, 0], paint: ['paint', 1.6, 0.35, 0.24, 0xffffff, 0], chrome: ['metal', 1.2, 0.95, 0.2, 0xc2c6c8, 0],
+  gold: ['metal', 0.8, 0.85, 0.3, 0xd29a30, 0.1], slab: ['tile', 3.1, 0, 0.34, 0x5d6062, 0], rubber: ['rubber', 0.7, 0, 0.85, 0x0f0f10, 0], cloth: ['cloth', 0.85, 0, 0.85, 0xffffff, 0], leaf: ['', 1, 0, 0.6, 0x2b5a1e, 0], lamp: ['', 1, 0, 0.5, 0xfff0d2, 2.6], awning: ['canvas', 1.7, 0, 0.7, 0x5f9478, 0], sack: ['cloth', 0.9, 0, 0.3, 0xffffff, 0], bark: ['bark', 0.8, 0, 0.8, 0xffffff, 0], soil: ['soil', 0.6, 0, 0.85, 0x8a7458, 0],
 };
 export type Piece = 'wr_bus' | 'wr_pickup' | 'wr_van' | 'wr_burnt' | 'wr_sand' | 'wr_barrier' | 'wr_fence' | 'wr_tent' | 'wr_tower' | 'wr_crates' | 'wr_body' | 'wr_bodies' | 'wr_bags' | 'wr_rubble' | 'wr_float' | 'wr_drum' | 'st_vault' | 'st_wing' | 'st_column' | 'st_lift' | 'st_escalator' | 'st_guard' | 'st_doors' | 'st_clock' | 'st_bench' | 'st_lean' | 'st_roof' | 'st_cabinet' | 'st_gate' | 'st_booth' | 'st_machine' | 'st_hall' | 'st_hallmid' | 'st_kiosk' | 'bts_cab' | 'bts_mid' | 'bike_red' | 'bike_black' | 'bike_blue' | 'bike_white' | 'sg_shut' | 'sg_roll' | 'sg_fashion' | 'sg_cafe' | 'sg_silver' | 'sg_gold' | 'sg_food' | 'sg_cute' | 'su_block' | 'su_balc' | 'su_bill' | 'su_batten' | 'su_glass' | 'su_plain' | 'su_box' | 'su_yellow' | 'su_mural' | 'sa_shed' | 'sa_win' | 'sa_terrace' | 'bacc' | 'mbk' | 'temple' | 'taxi' | 'taxi_pink' | 'tuktuk' | 'tuktuk_red' | 'boat' | 'stall0' | 'stall1' | 'stall2' | 'cart';
 export const PIECES: Piece[] = ['wr_sand', 'wr_barrier', 'wr_fence', 'wr_tent', 'wr_tower', 'wr_crates', 'wr_body', 'wr_bodies', 'wr_bags', 'wr_rubble', 'wr_float', 'wr_drum', 'st_vault', 'st_wing', 'st_column', 'st_lift', 'st_escalator', 'st_guard', 'st_doors', 'st_clock', 'st_bench', 'st_lean', 'st_roof', 'st_cabinet', 'st_gate', 'st_booth', 'st_machine', 'st_hall', 'st_hallmid', 'st_kiosk', 'bts_cab', 'bts_mid', 'sg_shut', 'sg_roll', 'sg_fashion', 'sg_cafe', 'sg_silver', 'sg_gold', 'sg_food', 'sg_cute', 'su_block', 'su_balc', 'su_bill', 'su_batten', 'su_glass', 'su_plain', 'su_box', 'su_yellow', 'su_mural', 'sa_shed', 'sa_win', 'sa_terrace', 'bacc', 'mbk', 'temple', 'boat'];
@@ -28,7 +31,7 @@ const PAINTS: Record<string, [Thing, Look[]]> = {
 };
 export class City {
   things = new Things();
-  private geo = new Map<Piece, THREE.BufferGeometry>(); private copies = new Map<Piece, Copy[]>(); private mesh = new Map<Piece, THREE.InstancedMesh>();
+  /** where a piece had something growing: planted anew by green.ts */ greens = new Map<Piece, { x: number; y: number; z: number; s: number }[]>(); private geo = new Map<Piece, THREE.BufferGeometry>(); private copies = new Map<Piece, Copy[]>(); private mesh = new Map<Piece, THREE.InstancedMesh>();
   mat!: THREE.MeshStandardMaterial; private time = { value: 0 }; power = { value: 1 }; private at = new THREE.Vector3(1e9, 0, 0); private dir = new THREE.Vector3();
 
   private small = new Map<Piece, THREE.InstancedMesh>();
@@ -40,7 +43,7 @@ export class City {
         const im = await createImageBitmap(await (await fetch(`tex/${n}.webp`)).blob(), { resizeWidth: size, resizeHeight: size, resizeQuality: 'high' });
         const c = document.createElement('canvas'); c.width = c.height = size; const g = c.getContext('2d', { willReadFrequently: true })!; g.translate(0, size); g.scale(1, -1); g.drawImage(im, 0, 0, size, size); px.set(g.getImageData(0, 0, size, size).data, size * size * 4 * i);
       }),
-      ...PIECES.map(async (n) => { const g = await loadGlb(`city/${n}.glb`); this.geo.set(n, this.fuse(g.scene)); }),
+      ...PIECES.map(async (n) => { const g = await loadGlb(`city/${n}.glb`); this.geo.set(n, this.fuse(g.scene, n)); }),
     ]);
     const tex = new THREE.DataArrayTexture(px, size, size, LAYERS.length); tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter; tex.generateMipmaps = true; tex.anisotropy = 8; tex.needsUpdate = true;
     await others;
@@ -48,20 +51,21 @@ export class City {
     mat.onBeforeCompile = (s) => {
       s.uniforms.kit = { value: tex }; s.uniforms.time = this.time; s.uniforms.power = this.power;
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 finish; attribute float glow; attribute float lit; attribute vec2 kuv; varying vec4 vF; varying float vG; varying vec2 vK; varying float vL; varying vec3 vWp, vWn;').replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_INSTANCING\nvWp = (modelMatrix * instanceMatrix * vec4(position, 1.)).xyz; vWn = mat3(instanceMatrix) * normal;\n#else\nvWp = position; vWn = normal;\n#endif\nvF = finish; vG = glow; vK = kuv; vL = lit;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform mediump sampler2DArray kit; uniform float time, power; varying vec4 vF; varying float vG; varying vec2 vK; varying float vL; varying vec3 vWp, vWn; float kLum, kWet, kGrit; float ch(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); } float cn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(ch(i),ch(i+vec2(1,0)),f.x),mix(ch(i+vec2(0,1)),ch(i+vec2(1,1)),f.x),f.y); }')
-        .replace('#include <color_fragment>', '#include <color_fragment>\nvec3 kt = vF.x > -0.5 ? texture(kit, vec3(vK, floor(vF.x + 0.5))).rgb : vec3(1.0); kLum = dot(kt, vec3(0.333)); diffuseColor.rgb *= kt; { float up = step(.7, abs(vWn.y)); vec2 g = up > .5 ? vWp.xz : vec2(vWp.x + vWp.z, vWp.y); float a = cn(g * .23 + 3.), b = cn(g * 1.1), c = cn(g * 6.3); kGrit = c * .5 + cn(g * 27.) * .5; float dirt = up > .5 ? smoothstep(.35, .85, a * .6 + b * .4) : smoothstep(.45, .9, cn(vec2(g.x * 2.6, g.y * .22)) * .6 + a * .4); float m = step(vF.w, .5); diffuseColor.rgb *= mix(1., (1. - (up > .5 ? .62 : .4) * dirt) * (.86 + .24 * c), m); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.045, .036, .026), m * up * smoothstep(.66, .78, b * .55 + c * .2 + a * .3) * .6); kWet = m * step(.7, vWn.y) * smoothstep(.56, .7, cn(g * .31 + 21.) * .75 + b * .25); diffuseColor.rgb *= 1. - .35 * kWet; }')
-        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(clamp(vF.z + (0.45 - kLum) * 0.4 * step(-0.5, vF.x) + (kGrit - .5) * .16, 0.12, 1.0), .16, kWet);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vF.y;')
-        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n{ /* what is painted dark lies deeper: joints, cracks and grain stand out in raking light. Costs no more pictures. */ float nearBy = 1. - smoothstep(9., 24., vViewPosition.z), m = step(vF.w, .5) * nearBy * (1. - kWet * .85) * (1. - .75 * smoothstep(.2, .7, vF.y)); float hh = (step(-.5, vF.x) * smoothstep(.05, .75, kLum) * .011 + kGrit * .0011) * m; { vec3 sx=dFdx(-vViewPosition), sy=dFdy(-vViewPosition), r1=cross(sy,normal), r2=cross(normal,sx); float dt=dot(sx,r1); vec3 gr=sign(dt)*(dFdx(hh)*r1+dFdy(hh)*r2); normal=normalize(abs(dt)*normal-gr); } }`)
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform mediump sampler2DArray kit; uniform float time, power; varying vec4 vF; varying float vG; varying vec2 vK; varying float vL; varying vec3 vWp, vWn; \n#define WORN ' + WORN.toFixed(1) + '\nfloat kLum, kWet, kGrit, kWorn; float ch(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); } float cn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(ch(i),ch(i+vec2(1,0)),f.x),mix(ch(i+vec2(0,1)),ch(i+vec2(1,1)),f.x),f.y); }')
+        .replace('#include <color_fragment>', '#include <color_fragment>\nvec3 kt = vF.x > -0.5 ? texture(kit, vec3(vK, floor(vF.x + 0.5))).rgb : vec3(1.0); kLum = dot(kt, vec3(0.333)); kWorn = step(WORN, vF.x) * step(vF.x, 19.5); diffuseColor.rgb *= kt * (1. + .12 * kWorn); { float up = step(.7, abs(vWn.y)); vec2 g = up > .5 ? vWp.xz : vec2(vWp.x + vWp.z, vWp.y); float a = cn(g * .23 + 3.), b = cn(g * 1.1), c = cn(g * 6.3); kGrit = c * .5 + cn(g * 27.) * .5; float dirt = up > .5 ? smoothstep(.35, .85, a * .6 + b * .4) : smoothstep(.45, .9, cn(vec2(g.x * 2.6, g.y * .22)) * .6 + a * .4); float m = step(vF.w, .5); diffuseColor.rgb *= mix(1., (1. - (up > .5 ? .62 : .4) * dirt) * (.86 + .24 * c), m); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.045, .036, .026), m * up * smoothstep(.66, .78, b * .55 + c * .2 + a * .3) * .6); kWet = m * step(.7, vWn.y) * smoothstep(.56, .7, cn(g * .31 + 21.) * .75 + b * .25); diffuseColor.rgb *= 1. - .35 * kWet; }')
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(clamp(vF.z + mix((0.45 - kLum) * 0.4 * step(-0.5, vF.x), (0.86 - kLum) * 0.55 * step(vF.x, 12.5), kWorn) + (kGrit - .5) * .16, 0.12, 1.0), .16, kWet);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vF.y;')
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n{ /* what is painted dark lies deeper: joints, cracks and grain stand out in raking light. Costs no more pictures. */ float nearBy = 1. - smoothstep(9., 24., vViewPosition.z), m = step(vF.w, .5) * nearBy * (1. - kWet * .85) * (1. - .75 * smoothstep(.2, .7, vF.y)); float deep = step(12.5, vF.x) * step(vF.x, 14.5); float hh = (step(-.5, vF.x) * mix(smoothstep(.05, .75, kLum) * .011, kLum * mix(.0032, .016, deep), kWorn) + kGrit * .0011) * m; { vec3 sx=dFdx(-vViewPosition), sy=dFdy(-vViewPosition), r1=cross(sy,normal), r2=cross(normal,sx); float dt=dot(sx,r1); vec3 gr=sign(dt)*(dFdx(hh)*r1+dFdy(hh)*r2); normal=normalize(abs(dt)*normal-gr); } }`)
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nfloat fl = vL > 0.0 ? vL * (fract(vL * 7.31) > 0.55 ? 0.86 + 0.14 * sin(time * 0.7 + vL * 90.0) * sin(time * 0.43 + vL * 50.0) : 1.0) : 0.0; fl *= power; totalEmissiveRadiance += diffuseColor.rgb * (vF.w > 1.0 ? vF.w * max(fl, 0.05) : vF.w) + diffuseColor.rgb * vG * fl * vec3(1.0, 0.86, 0.62) * 1.5;');
     };
     this.mat = mat;
   }
 
   /** One indexed geometry per piece, with finish written per vertex. */
-  private fuse(root: THREE.Object3D) {
+  private fuse(root: THREE.Object3D, piece: Piece) {
     root.updateMatrixWorld(true); const out: THREE.BufferGeometry[] = []; const base = new THREE.Color();
     root.traverse((o) => {
-      const m = o as THREE.Mesh; if (!m.isMesh) return; const src = m.geometry, name = (m.material as THREE.Material).name.split('.')[0], [tex, rep, metal, rough, colour, light] = FINISH[name], n = src.attributes.position.count, g = new THREE.BufferGeometry();
+      const m = o as THREE.Mesh; if (!m.isMesh) return; if ((m.material as THREE.Material).name.startsWith('leaf')) { this.sprout(m, piece); return; } const src = m.geometry, own = (m.material as THREE.Material).name.split('.')[0], name = piece === 'wr_bags' && own === 'paint' ? 'sack' : own, [tex, rep, metal, rough, colour, light] = FINISH[name], n = src.attributes.position.count, g = new THREE.BufferGeometry();
+      if (name === 'sack') { out.push(...this.bags(m, colour)); return; }
       const layer = LAYERS.indexOf(tex as never), get = (a: string) => src.attributes[a] as THREE.BufferAttribute | undefined, c = get('color'), uv = get('uv')!, gl = get('_glow'); base.set(colour);
       const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3), fin = new Float32Array(n * 4), kuv = new Float32Array(n * 2), glow = new Float32Array(n), v = new THREE.Vector3();
       for (let i = 0; i < n; i++) {
@@ -72,6 +76,24 @@ export class City {
     });
     const g = mergeGeometries(out)!; g.computeBoundingSphere(); return g;
   }
+
+  /** The lumps of a rubbish heap, each made anew as a tied bag of the same size and colour. */
+  private bags(m: THREE.Mesh, colour: number) {
+    const p = m.geometry.attributes.position as THREE.BufferAttribute, c = m.geometry.attributes.color as THREE.BufferAttribute | undefined, ix = m.geometry.index!, up = Int32Array.from({ length: p.count }, (_, i) => i), top = (i: number): number => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }, join = (a: number, b: number) => { up[top(a)] = top(b); }, at = new Map<string, number>(), v = new THREE.Vector3(), base = new THREE.Color(colour);
+    for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const k = `${Math.round(v.x * 500)},${Math.round(v.y * 500)},${Math.round(v.z * 500)}`, q = at.get(k); if (q === undefined) at.set(k, i); else join(i, q); } for (let i = 0; i < ix.count; i += 3) { join(ix.getX(i), ix.getX(i + 1)); join(ix.getX(i), ix.getX(i + 2)); }
+    const lumps = new Map<number, { b: THREE.Box3; r: number; g: number; l: number; n: number }>(); for (let i = 0; i < p.count; i++) { const t = top(i); let q = lumps.get(t); if (!q) lumps.set(t, (q = { b: new THREE.Box3(), r: 0, g: 0, l: 0, n: 0 })); q.b.expandByPoint(v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld)); q.r += c?.getX(i) ?? 1; q.g += c?.getY(i) ?? 1; q.l += c?.getZ(i) ?? 1; q.n++; }
+    const one = sack(4), n = one.attributes.position.count, [tex, rep, metal, rough, , light] = FINISH.sack, layer = LAYERS.indexOf(tex as never), out: THREE.BufferGeometry[] = []; let turn = 0;
+    for (const q of lumps.values()) {
+      const s = q.b.getSize(new THREE.Vector3()), o = q.b.getCenter(new THREE.Vector3()), w = (s.x + s.z) / 2 / 0.54; if (w < 0.25) continue; const g = one.clone().rotateY((turn += 2.4)).scale(w * 1.08, w * 1.02, w * 1.08).translate(o.x, Math.max(q.b.min.y + 0.17 * w, o.y - 0.04), o.z), P = g.attributes.position, k = 0.75 / q.n; const col = new Float32Array(n * 3), fin = new Float32Array(n * 4), kuv = new Float32Array(n * 2);
+      for (let i = 0; i < n; i++) { col.set([q.r * k * base.r, q.g * k * base.g, q.l * k * base.b], i * 3); fin.set([layer, metal, rough, light], i * 4); kuv.set([(P.getX(i) + P.getZ(i) * 0.6) / rep, (P.getY(i) + P.getZ(i) * 0.5) / rep], i * 2); }
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('finish', new THREE.BufferAttribute(fin, 4)); g.setAttribute('kuv', new THREE.BufferAttribute(kuv, 2)); g.setAttribute('glow', new THREE.BufferAttribute(new Float32Array(n), 1)); out.push(g);
+    } return out;
+  }
+  /** The flat green shapes of a piece, as places where a plant can stand. */
+  private sprout(m: THREE.Mesh, piece: Piece) { const p = m.geometry.attributes.position, v = new THREE.Vector3(), step = piece === 'mbk' ? 1.5 : piece === 'wr_float' ? 0.42 : 0.6, by = new Map<string, number[]>(); for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p as THREE.BufferAttribute, i).applyMatrix4(m.matrixWorld); const k = `${Math.floor(v.x / step)},${Math.floor(v.y / 1.4)},${Math.floor(v.z / step)}`, q = by.get(k); if (q) { q[0] += v.x; q[1] = Math.min(q[1], v.y); q[2] += v.z; q[3]++; q[4] = Math.max(q[4], v.y); } else by.set(k, [v.x, v.y, v.z, 1, v.y]); } const l = this.greens.get(piece) ?? []; for (const q of by.values()) if (q[3] > 5) l.push({ x: q[0] / q[3], y: q[1], z: q[2] / q[3], s: q[4] - q[1] }); this.greens.set(piece, l); }
+  /** Every place on every copy where something grows. */
+  gardens(f: (piece: Piece, m: THREE.Matrix4, own: { gone?: boolean }) => void) { const t = new THREE.Matrix4(); for (const [n, l] of this.greens) { if (n === 'wr_float') continue; for (const c of this.copies.get(n) ?? []) for (const q of l) f(n, t.makeTranslation(q.x, q.y, q.z).premultiply(c.m).clone(), c); } }
+  of(n: Piece) { return this.mesh.get(n); }
 
   add(name: Piece, x: number, y: number, z: number, ry = 0, tilt = 0, lit = 0, wide = 1) {
     const own = PAINTS[name], h = Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1; if (own) { this.things.add(own[0], x, y, z, ry, tilt, own[1][Math.floor(h * own[1].length)]); return; } if (name === 'wr_burnt') { this.things.add(h < 0.62 ? 'taxi' : h < 0.86 ? 'pickup' : 'tuktuk', x, y - 0.05, z, ry, tilt, { ash: true }); return; }
@@ -94,9 +116,10 @@ export class City {
     this.things.nudge(x, z, dx, dz, power, reach); for (const n in GIVES) { const [k, g, soft] = GIVES[n as Piece]!; for (const q of this.copies.get(n as Piece) ?? []) { const ex = q.x - x, ez = q.z - z; if (ex * ex + ez * ez > ((q.r - 1) * 0.75 + reach) ** 2) continue; const R = (q.rock ??= { x: 0, z: 0, vx: 0, vz: 0, k, c: g }), v = power * soft; R.vx = Math.max(-2, Math.min(2, R.vx + dz * v)); R.vz = Math.max(-2, Math.min(2, R.vz - dx * v)); if (n !== 'wr_float' && !this.moving.some((m) => m[1] === q)) this.moving.push([n as Piece, q]); } }
   }
   /** Take away the piece that stands here. Says what it was. */
-  knock(x: number, y: number, z: number, r: number): string | null { let best: Copy | null = null, name = '', d0 = Math.max(0.55, r * 0.6); for (const [n, l] of this.copies) { if (/^st_(vault|wing|roof|hall|hallmid|column|lift|escalator|doors)|^sg_|^bts_/.test(n)) continue; for (const q of l) { const d = Math.hypot(q.x - x, q.z - z); if (q.gone || d >= d0 || Math.abs(q.m.elements[13] - y) > 2.4) continue; d0 = d; best = q; name = n; } } if (best) { best.gone = true; this.lost.push(best); this.at.set(1e9, 0, 0); return name; } const t = this.things.knock(x, y, z, r); return t; }
+  knock(x: number, y: number, z: number, r: number): string | null { let best: Copy | null = null, name = '', d0 = Math.max(0.55, r * 0.6); for (const [n, l] of this.copies) { if (/^st_(vault|wing|roof|hall|hallmid|column|lift|escalator|doors)|^sg_|^bts_/.test(n)) continue; for (const q of l) { const d = Math.hypot(q.x - x, q.z - z); if (q.gone || d >= d0 || Math.abs(q.m.elements[13] - y) > 2.4) continue; d0 = d; best = q; name = n; } } if (best) { best.gone = true; this.broke++; this.lost.push(best); this.at.set(1e9, 0, 0); return name; } const t = this.things.knock(x, y, z, r); return t; }
   private lost: Copy[] = [];
-  mend() { for (const q of this.lost) q.gone = false; this.lost.length = 0; this.things.mend(); this.at.set(1e9, 0, 0); }
+  /** counts what has been swept away or put back */ broke = 0;
+  mend() { this.broke++; for (const q of this.lost) q.gone = false; this.lost.length = 0; this.things.mend(); this.at.set(1e9, 0, 0); }
   private lap = new THREE.Matrix4();
   /** What was struck swings back; what floats rides the water. */
   sway(dt: number, t: number) {

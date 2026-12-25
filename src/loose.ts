@@ -2,6 +2,7 @@
 // They are real bodies: kicked by feet, knocked over by the dead, thrown by blasts, holed by bullets, and they float when they can.
 // Every seat has its own; they are scenery, so nothing about the match depends on where a bucket ended up.
 import * as THREE from 'three';
+import { sack } from './sack';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { WATER, type Space } from './space';
 import type { Bit } from './shards';
@@ -19,7 +20,7 @@ function build(parts: Part[], smooth = true) {
 }
 /** A leg that leans out towards the floor. */
 const leg = (sx: number, sz: number) => { const g = new THREE.BoxGeometry(0.045, 0.4, 0.045, 1, 3, 1), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const t = 0.5 - p.getY(i) / 0.4; p.setXYZ(i, p.getX(i) * (1.25 - t * 0.35) + sx * (0.115 + t * 0.05), p.getY(i) + 0.2, p.getZ(i) * (1.25 - t * 0.35) + sz * (0.115 + t * 0.05)); } g.computeVertexNormals(); return g; };
-function sack() { const raw = new THREE.IcosahedronGeometry(0.27, 7); raw.deleteAttribute('normal'); raw.deleteAttribute('uv'); const g = mergeVertices(raw, 1e-4), p = g.attributes.position, v = new THREE.Vector3(); for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const a = Math.atan2(v.z, v.x), up = Math.max(0, v.y / 0.27), f = 1 + 0.06 * Math.sin(a * 3 + 1) + 0.035 * Math.sin(v.x * 17 + v.y * 11) + (0.03 + 0.06 * up) * (1 - 2 * Math.abs(Math.sin(a * 6 + v.y * 7))) + 0.022 * (1 - 2 * Math.abs(Math.sin(v.y * 31 + a * 4 + v.x * 19))); v.multiplyScalar(f); if (v.y > 0.1) { const s = 1 - (v.y - 0.1) * 2.6; v.x *= Math.max(0.16, s); v.z *= Math.max(0.16, s); v.y += (v.y - 0.1) * 0.45; } if (v.y < -0.17) v.y = -0.17 + (v.y + 0.17) * 0.25; p.setXYZ(i, v.x, v.y, v.z); } g.computeVertexNormals(); return g; }
+
 function crate() { const l: Part[] = [], c = 0xffffff, W = 0.4, D = 0.29, H = 0.26, t = 0.016; for (const y of [0.02, 0.1, 0.17, 0.245]) { const h = y > 0.2 ? 0.045 : 0.032; l.push([box(W, h, t, 0, y, D / 2), c], [box(W, h, t, 0, y, -D / 2), c], [box(t, h, D, W / 2, y, 0), c], [box(t, h, D, -W / 2, y, 0), c]); } for (const x of [-1, -0.33, 0.33, 1]) for (const z of [-1, 1]) l.push([box(0.03, H, t * 1.2, (x * W) / 2.08, H / 2, (z * D) / 2), c]); for (const z of [-0.5, 0.5]) for (const x of [-1, 1]) l.push([box(t * 1.2, H, 0.03, (x * W) / 2, H / 2, z * D), c]); for (let i = -3; i <= 3; i++) l.push([box(W, 0.01, 0.018, 0, 0.012, (i * D) / 7.4), c]); return build(l, false); }
 
 /** Points of a body that touch the world: the corners of a box, or two rings of a round thing. */

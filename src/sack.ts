@@ -1,0 +1,5 @@
+// A tied rubbish bag: folds that run up to the knot, flat where it stands.
+import * as THREE from 'three';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+
+export function sack(fine = 7) { const raw = new THREE.IcosahedronGeometry(0.27, fine); raw.deleteAttribute('normal'); raw.deleteAttribute('uv'); const g = mergeVertices(raw, 1e-4), p = g.attributes.position, v = new THREE.Vector3(); for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const a = Math.atan2(v.z, v.x), up = Math.max(0, v.y / 0.27), f = 1 + 0.06 * Math.sin(a * 3 + 1) + 0.035 * Math.sin(v.x * 17 + v.y * 11) + (0.03 + 0.06 * up) * (1 - 2 * Math.abs(Math.sin(a * 6 + v.y * 7))) + 0.022 * (1 - 2 * Math.abs(Math.sin(v.y * 31 + a * 4 + v.x * 19))); v.multiplyScalar(f); if (v.y > 0.1) { const s = 1 - (v.y - 0.1) * 2.6; v.x *= Math.max(0.16, s); v.z *= Math.max(0.16, s); v.y += (v.y - 0.1) * 0.45; } if (v.y < -0.17) v.y = -0.17 + (v.y + 0.17) * 0.25; p.setXYZ(i, v.x, v.y, v.z); } g.computeVertexNormals(); return g; }

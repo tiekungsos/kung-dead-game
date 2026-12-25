@@ -1,6 +1,7 @@
 // The buildings people recognise around Siam, modelled after photographs: the faceted glass drum under its golden disc,
 // the white frames scattered over blue glass, the curved white art centre, perforated panels, brick piers with pointed
 // steel arches, the sixties cinema. Names on the signs are invented.
+import type { Green } from './green';
 import * as THREE from 'three';
 import type { Fin, Kit, Signs } from './kit';
 import { ADS } from './street';
@@ -8,7 +9,7 @@ import { GLYPH } from './stage';
 import { CURB, type Space } from './space';
 
 export interface Edge { ax: number; az: number; bx: number; bz: number; L: number; ux: number; uz: number; nx: number; nz: number; yaw: number }
-interface Site { K: Kit; F: Kit; signs: Signs; S: Space; scene: THREE.Object3D; light: (x: number, y: number, z: number, c: number, k?: number, r?: number, bad?: number) => void }
+interface Site { green: Green; K: Kit; F: Kit; signs: Signs; S: Space; scene: THREE.Object3D; light: (x: number, y: number, z: number, c: number, k?: number, r?: number, bad?: number) => void }
 const seeded = (s: number) => () => (s = (s * 16807) % 2147483647) / 2147483647;
 
 export const edges = (p: number[]): Edge[] => { const n = p.length / 2, out: Edge[] = []; for (let i = 0; i < n; i++) { const j = (i + 1) % n, ax = p[i * 2], az = p[i * 2 + 1], bx = p[j * 2], bz = p[j * 2 + 1], L = Math.hypot(bx - ax, bz - az); if (L < 0.05) continue; const ux = (bx - ax) / L, uz = (bz - az) / L; out.push({ ax, az, bx, bz, L, ux, uz, nx: uz, nz: -ux, yaw: Math.atan2(uz, -ux) }); } return out; };
@@ -124,7 +125,7 @@ export class Landmarks {
   // ---------- folded concrete planes and open terraces with planting ----------
   squareone(p: number[], H: number) {
     const { K, F } = this.o, r = seeded(31); for (const e of edges(p)) { if (e.L < 5.5) continue; const vis = e.nz < -0.5 || Math.abs(e.nx) > 0.6 || e.nz > 0.5; if (!vis) continue;
-      for (const y of [6.2, 12.2, 18.2, 24.2]) { this.bar(e, 0.8, e.L - 0.8, y, y + 0.35, 1, 2.2, 'concrete', 0xb9b7b0); this.bar(e, 0.8, e.L - 0.8, y + 1.3, y + 1.38, 2, 0.08, 'chrome'); this.bar(e, 0.8, e.L - 0.8, y + 0.35, y + 1.3, 2, 0.03, 'glass', 0x8fa8ac); this.bar(e, 0.8, e.L - 0.8, y + 0.4, y + 4.6, 0.08, 0.1, 'glass', 0x2a3134); for (let u = 1.6; u < e.L - 1.6; u += 1.5) if (r() < 0.6) { const [x, z] = this.at(e, u, 1.7); F.post(x, z, 0.4, y + 0.35, y + 1.1 + r() * 0.7, 'leaf', 0xffffff, 6, 0.1); } }
+      for (const y of [6.2, 12.2, 18.2, 24.2]) { this.bar(e, 0.8, e.L - 0.8, y, y + 0.35, 1, 2.2, 'concrete', 0xb9b7b0); this.bar(e, 0.8, e.L - 0.8, y + 1.3, y + 1.38, 2, 0.08, 'chrome'); this.bar(e, 0.8, e.L - 0.8, y + 0.35, y + 1.3, 2, 0.03, 'glass', 0x8fa8ac); this.bar(e, 0.8, e.L - 0.8, y + 0.4, y + 4.6, 0.08, 0.1, 'glass', 0x2a3134); for (let u = 1.6; u < e.L - 1.6; u += 1.5) if (r() < 0.6) { const [x, z] = this.at(e, u, 1.7); const v = r(); this.o.green.add(v < 0.3 ? 'areca' : v < 0.65 ? 'boug' : v < 0.85 ? 'hedge' : 'alocasia', x, y + 0.33, z, { yaw: u * 3, s: 0.9 + v * 0.4 }); } }
       const fold = Math.max(3, Math.round(e.L / 7)); for (let i = 0; i < fold; i++) { const u0 = (i / fold) * e.L, u1 = ((i + 1) / fold) * e.L, y0 = 5 + r() * 9, y1 = H - 1 - r() * 5, a = this.at(e, u0, 0.3), b = this.at(e, u1 - 1.2, 2.6), t: [number, number, number][] = [[a[0], y0 + 3, a[1]], [b[0], y0, b[1]], [b[0], y1, b[1]], [a[0], y1 - 4, a[1]]]; if (r() < 0.62) { K.quad(t[0], t[1], t[2], t[3], 'steel', 0x757d80); K.quad(t[1], t[0], t[3], t[2], 'steel', 0x5c6467); const c = this.at(e, u1 - 1.2, 0.2); K.quad([b[0], y0, b[1]], [c[0], y0, c[1]], [c[0], y1, c[1]], [b[0], y1, b[1]], 'concrete', 0x8f8d86); } } }
     const f = edges(p).find((e) => e.nz < -0.7 && e.L > 18); if (f) this.sign(f, f.L / 2, 27.5, 14, 3.4, 'สยามสแควร์วัน', '#17191a', '#ffffff', 1.8, 3, false);
   }
