@@ -1,8 +1,8 @@
 // Everything anybody says aloud. Spoken Thai in both languages of the interface: this is Bangkok. The English is the subtitle.
 // [cue]: when it is said. A line is [how to say it, Thai, English] and a last 1 marks strong language, which the settings can turn off.
 // Voices are Paxa TTS Flash v2 (paxalabs.com); the directions in brackets are theirs.
-export const VOICE = { rescue: 'satay', police: 'massaman', rider: 'mooping', auntie: 'miangkham', station: 'matum', lure_woman: 'chormuang', lure_girl: 'lukchup', lure_whisper: 'woon', lure_old: 'krayasat' };
-export const SPEED = { rescue: 1.08, police: 1, rider: 1.1, auntie: 1.06, station: 0.92, lure_woman: 0.82, lure_girl: 0.8, lure_whisper: 0.72, lure_old: 0.72 };
+export const VOICE = { rescue: 'plathu', police: 'kaengpa', rider: 'khaoniao', auntie: 'miangkham', station: 'matum', lure_woman: 'chormuang', lure_girl: 'lukchup', lure_whisper: 'woon', lure_old: 'krayasat' };
+export const SPEED = { rescue: 1.1, police: 1.02, rider: 1.2, auntie: 1.06, station: 0.92, lure_woman: 0.82, lure_girl: 0.8, lure_whisper: 0.72, lure_old: 0.72 };
 const angry = '[furious, shouting over gunfire]', tense = '[tense, low, out of breath]', hurt = '[in sharp pain, through clenched teeth]', glad = '[relieved, quick]', panic = '[panicked, shouting]', cocky = '[cocky, breathless grin]', firm = '[firm, commanding, loud]';
 export const LINES = {
   rescue: {
